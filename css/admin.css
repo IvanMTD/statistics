@@ -108,6 +108,27 @@
     white-space: nowrap;
 }
 
+.rules-table .col-disabled {
+    width: 8rem;
+    white-space: nowrap;
+}
+
+.rules-table .col-disabled .form-check-input {
+    cursor: pointer;
+}
+
+/* Отключённое правило выглядит приглушённо, чтобы отличалось с первого взгляда */
+.row-disabled {
+    background-color: #fbfbfc;
+}
+
+.row-disabled .cell-formula code,
+.row-disabled .cell-error,
+.row-disabled .cell-scope,
+.row-disabled .col-id {
+    color: #adb5bd;
+}
+
 .cell-formula code {
     font-size: 0.78rem;
     color: #0d6efd;

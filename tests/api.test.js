@@ -118,6 +118,14 @@ async function main() {
 
         const withNote = JSON.parse(JSON.stringify(anonRules));
         withNote[0].note = 'проверить вручную';
+        withNote[0].disabled = true;
+
+        res = await fetch(BASE + '/api/ruleset', {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json', cookie: auth.cookie },
+            body: JSON.stringify([{ id: 1, formula: '=1>0', disabled: 'yes' }])
+        });
+        check('небулево disabled не сохраняется', () => assert.strictEqual(res.status, 400));
 
         res = await fetch(BASE + '/api/ruleset', {
             method: 'PUT',
@@ -134,6 +142,7 @@ async function main() {
         check('файл на диске содержит сохранённые правила', () => {
             assert.strictEqual(saved.length, withNote.length);
             assert.strictEqual(saved[0].note, 'проверить вручную');
+            assert.strictEqual(saved[0].disabled, true);
         });
 
         const anonAfter = await (await fetch(BASE + '/api/ruleset')).json();

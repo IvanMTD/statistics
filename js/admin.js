@@ -80,7 +80,8 @@
         rulesCount.textContent = rules.length;
 
         if (!rules.length) {
-            rulesBody.innerHTML = '<tr><td colspan="6" class="text-center text-muted py-4">Правил нет</td></tr>';
+            rulesBody.innerHTML = '<tr><td colspan="7" class="text-center text-muted py-4">Правил нет</td></tr>';
+            updateMaster();
             return;
         }
 
@@ -89,12 +90,18 @@
                 ? '<span class="note-tag">#' + escapeHtml(rule.note.trim().replace(/^#/, '')) + '</span>'
                 : '<span class="text-muted">—</span>';
 
-            return '<tr data-index="' + index + '">' +
+            const off = rule.disabled === true;
+
+            return '<tr data-index="' + index + '"' + (off ? ' class="row-disabled"' : '') + '>' +
                 '<td class="col-id">' + escapeHtml(rule.id === undefined ? '' : rule.id) + '</td>' +
                 '<td class="cell-formula"><code>' + escapeHtml(rule.formula || '') + '</code></td>' +
                 '<td class="cell-error">' + escapeHtml(rule.error || '') + '</td>' +
                 '<td class="cell-scope">' + escapeHtml(scopeLabel(rule)) + '</td>' +
                 '<td class="cell-note">' + note + '</td>' +
+                '<td class="col-disabled">' +
+                    '<input class="form-check-input rule-disabled" type="checkbox" data-index="' + index + '"' +
+                        (off ? ' checked' : '') + ' aria-label="Отключить правило">' +
+                '</td>' +
                 '<td class="col-actions text-end">' +
                     '<button class="btn btn-sm btn-outline-secondary" type="button" data-action="edit" title="Изменить">' +
                         '<i class="bi bi-pencil"></i></button> ' +
@@ -103,6 +110,19 @@
                 '</td>' +
             '</tr>';
         }).join('');
+
+        updateMaster();
+    }
+
+    // Общий чекбокс: стоит галочка — отключены все, без галочки — включены все.
+    function updateMaster() {
+        const master = document.getElementById('toggleAll');
+        const total = rules.length;
+        const off = rules.filter(function (rule) { return rule.disabled === true; }).length;
+
+        master.disabled = total === 0;
+        master.checked = total > 0 && off === total;
+        master.indeterminate = off > 0 && off < total;
     }
 
     // --- форма ------------------------------------------------------------
@@ -180,31 +200,69 @@
 
     // --- сохранение -------------------------------------------------------
 
+    async function putRules() {
+        const res = await fetch('/api/ruleset', {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(rules)
+        });
+
+        if (res.status === 401) {
+            window.location.replace('login.html');
+            return null;
+        }
+
+        const data = await res.json().catch(function () { return {}; });
+
+        if (!res.ok) {
+            const error = new Error(data.error || 'HTTP ' + res.status);
+            error.problems = data.problems || [];
+            throw error;
+        }
+
+        return data;
+    }
+
     async function save() {
         hideAlert();
 
         try {
-            const res = await fetch('/api/ruleset', {
-                method: 'PUT',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify(rules)
-            });
-
-            if (res.status === 401) {
-                window.location.replace('login.html');
-                return;
-            }
-
-            const data = await res.json().catch(function () { return {}; });
-            if (!res.ok) {
-                showAlert('danger', data.error || 'Не удалось сохранить правила', data.problems);
-                return;
-            }
-
+            const data = await putRules();
+            if (!data) return;
             markDirty(false);
             showAlert('success', 'Сохранено правил: ' + data.count);
         } catch (e) {
-            showAlert('danger', 'Сервер недоступен: ' + e.message);
+            showAlert('danger', e.message, e.problems);
+        }
+    }
+
+    // --- автосохранение переключателей ------------------------------------
+
+    let writeChain = Promise.resolve();
+
+    // Клики по чекбоксам идут подряд, поэтому записи выстраиваем в очередь:
+    // иначе два быстрых переключения могли бы прийти на сервер в обратном порядке.
+    function queueWrite() {
+        writeChain = writeChain.then(async function () {
+            try {
+                await putRules();
+                markDirty(false);
+            } catch (e) {
+                showAlert('danger', 'Не удалось сохранить переключатель: ' + e.message);
+                await reload();
+            }
+        });
+        return writeChain;
+    }
+
+    async function reload() {
+        try {
+            const res = await fetch('/api/ruleset', { cache: 'no-store' });
+            if (!res.ok) return;
+            rules = await res.json();
+            render();
+        } catch (e) {
+            // состояние на сервере неизвестно, сообщение об ошибке уже показано
         }
     }
 
@@ -248,6 +306,32 @@
             markDirty(true);
             render();
         }
+    });
+
+    // Переключение одного правила сохраняется сразу, без кнопки.
+    rulesBody.addEventListener('change', function (event) {
+        const box = event.target.closest('.rule-disabled');
+        if (!box) return;
+
+        const index = Number(box.dataset.index);
+        if (box.checked) rules[index].disabled = true;
+        else delete rules[index].disabled;
+
+        render();
+        queueWrite();
+    });
+
+    // Общий переключатель колонки: ставит или снимает галочки у всех правил.
+    document.getElementById('toggleAll').addEventListener('change', function () {
+        const disableAll = this.checked;
+
+        rules.forEach(function (rule) {
+            if (disableAll) rule.disabled = true;
+            else delete rule.disabled;
+        });
+
+        render();
+        queueWrite();
     });
 
     ruleForm.addEventListener('submit', function (event) {

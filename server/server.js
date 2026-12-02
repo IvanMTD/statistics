@@ -127,6 +127,10 @@ function validateRules(rules) {
             problems.push(where + ': note должна быть строкой');
             continue;
         }
+        if (rule.disabled !== undefined && typeof rule.disabled !== 'boolean') {
+            problems.push(where + ': disabled должен быть true или false');
+            continue;
+        }
         if (rule.rows !== undefined && !Array.isArray(rule.rows)) {
             problems.push(where + ': rows должен быть массивом');
             continue;

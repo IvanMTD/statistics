@@ -110,6 +110,9 @@
             // Запись без formula — служебный шаблон-описание, а не правило.
             if (!rule || !rule.formula) continue;
 
+            // Отключённое правило в проверке не участвует.
+            if (rule.disabled === true) continue;
+
             let ast;
             try {
                 ast = ENGINE.parseFormula(rule.formula);
