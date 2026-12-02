@@ -5,10 +5,8 @@
 (function (global) {
     'use strict';
 
-    // Временно локально для тестирования.
-    // Для продакшена вернуть: const RULESET_URL = 'https://cdn.s3.fcpsr.ru/stat/ruleset.json';
-    // const RULESET_URL = 'ruleset.json';
-    const RULESET_URL = 'https://cdn.s3.fcpsr.ru/stat/ruleset.json';
+    // Набор правил отдаёт собственный API, сам файл лежит в data/ruleset.json.
+    const RULESET_URL = '/api/ruleset';
 
     const ENGINE = (typeof module !== 'undefined' && module.exports)
         ? require('./formula-engine.js')
@@ -87,17 +85,23 @@
             cell: labels.join(', '),
             cellList: labels,
             cells: cells.map(function (c) { return c.address; }),
-            description: ENGINE.renderTemplate(rule.error || '', data)
+            description: ENGINE.renderTemplate(rule.error || '', data),
+            // Заметка оператора; анонимным клиентам сервер её не отдаёт.
+            note: typeof rule.note === 'string' ? rule.note.trim() : ''
         };
     }
 
     async function validateWorkbook(workbook, rulesInput) {
         let rules = rulesInput;
         try {
-            if (!rules) rules = await (await fetch(RULESET_URL)).json();
+            if (!rules) {
+                const res = await fetch(RULESET_URL, { cache: 'no-cache' });
+                if (!res.ok) throw new Error('HTTP ' + res.status);
+                rules = await res.json();
+            }
         } catch (e) {
             console.error('Не удалось загрузить ' + RULESET_URL + ':', e);
-            return [];
+            throw new Error('Не удалось загрузить правила проверки');
         }
 
         const errors = [];

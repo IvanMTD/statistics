@@ -5,35 +5,104 @@ let loadedWorkbook = null;
 document.addEventListener('DOMContentLoaded', function() {
     const fileInput = document.getElementById('fileInput');
     const checkBtn = document.getElementById('checkBtn');
-    
-    fileInput.addEventListener('change', function(event) {
-        const file = event.target.files[0];
-        
-        if (file) {
-            const fileName = file.name;
-            const fileExtension = fileName.split('.').pop().toLowerCase();
-            
-            // Проверка расширения файла
-            if (fileExtension !== 'xlsx' && fileExtension !== 'xls') {
-                alert('Пожалуйста, выберите файл Excel (.xlsx или .xls)');
-                fileInput.value = '';
-                return;
-            }
-            
-            // Чтение файла с помощью SheetJS
-            const reader = new FileReader();
-            reader.onload = function(e) {
-                const data = new Uint8Array(e.target.result);
-                loadedWorkbook = XLSX.read(data, { type: 'array' });
-                
-                // Показываем кнопку "Проверить" после успешной загрузки
-                checkBtn.classList.remove('d-none');
-                
-                // Скрываем результаты при новой загрузке
-                document.getElementById('resultArea').classList.add('d-none');
-            };
-            reader.readAsArrayBuffer(file);
+    const dropZone = document.getElementById('dropZone');
+    const fileChip = document.getElementById('fileChip');
+    const fileName = document.getElementById('fileName');
+    const fileSize = document.getElementById('fileSize');
+    const fileClear = document.getElementById('fileClear');
+    const resultArea = document.getElementById('resultArea');
+    const mainCard = document.getElementById('mainCard');
+
+    let dragDepth = 0;
+
+    // Файл приходит либо из выбора, либо из перетаскивания — обрабатываем одинаково.
+    function selectFile(file) {
+        const fileExtension = file.name.split('.').pop().toLowerCase();
+
+        // Проверка расширения файла
+        if (fileExtension !== 'xlsx' && fileExtension !== 'xls') {
+            alert('Пожалуйста, выберите файл Excel (.xlsx или .xls)');
+            resetFile();
+            return;
         }
+
+        // Чтение файла с помощью SheetJS
+        const reader = new FileReader();
+        reader.onload = function(e) {
+            const data = new Uint8Array(e.target.result);
+            loadedWorkbook = XLSX.read(data, { type: 'array' });
+
+            // Показываем кнопку "Проверить" после успешной загрузки
+            checkBtn.classList.remove('d-none');
+
+            // Скрываем результаты при новой загрузке
+            resultArea.classList.add('d-none');
+            mainCard.classList.remove('expanded');
+
+            fileName.textContent = file.name;
+            fileSize.textContent = formatSize(file.size);
+            fileChip.classList.remove('d-none');
+            dropZone.classList.add('d-none');
+        };
+        reader.readAsArrayBuffer(file);
+    }
+
+    function resetFile() {
+        loadedWorkbook = null;
+        dragDepth = 0;
+        fileInput.value = '';
+
+        checkBtn.classList.add('d-none');
+        resultArea.classList.add('d-none');
+        mainCard.classList.remove('expanded');
+
+        fileChip.classList.add('d-none');
+        dropZone.classList.remove('d-none', 'dragover');
+    }
+
+    function formatSize(bytes) {
+        if (bytes < 1024) return bytes + ' Б';
+        if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(0) + ' КБ';
+        return (bytes / 1024 / 1024).toFixed(1) + ' МБ';
+    }
+
+    fileInput.addEventListener('change', function() {
+        if (fileInput.files.length) selectFile(fileInput.files[0]);
+    });
+
+    fileClear.addEventListener('click', resetFile);
+
+    // dragenter/dragleave приходят и от вложенных элементов, поэтому считаем глубину,
+    // иначе подсветка мигает при движении курсора над иконкой и текстом.
+    dropZone.addEventListener('dragenter', function(event) {
+        event.preventDefault();
+        dragDepth++;
+        dropZone.classList.add('dragover');
+    });
+
+    dropZone.addEventListener('dragover', function(event) {
+        event.preventDefault();
+    });
+
+    dropZone.addEventListener('dragleave', function(event) {
+        event.preventDefault();
+        dragDepth--;
+        if (dragDepth <= 0) {
+            dragDepth = 0;
+            dropZone.classList.remove('dragover');
+        }
+    });
+
+    dropZone.addEventListener('drop', function(event) {
+        event.preventDefault();
+        dragDepth = 0;
+        dropZone.classList.remove('dragover');
+        if (event.dataTransfer.files.length) selectFile(event.dataTransfer.files[0]);
+    });
+
+    // Файл, брошенный мимо зоны, не должен открываться браузером вместо страницы.
+    ['dragover', 'drop'].forEach(function(type) {
+        document.addEventListener(type, function(event) { event.preventDefault(); });
     });
     
     checkBtn.addEventListener('click', function() {
@@ -47,12 +116,39 @@ document.addEventListener('DOMContentLoaded', function() {
         
         // Запускаем проверку через парсер
         setTimeout(async function() {
-            const errors = await validateWorkbook(loadedWorkbook);
-            displayResults(errors);
-            hideLoadingOverlay();
+            try {
+                const errors = await validateWorkbook(loadedWorkbook);
+                displayResults(errors);
+            } catch (e) {
+                displayFailure(e.message);
+            } finally {
+                hideLoadingOverlay();
+            }
         }, 500);
     });
 });
+
+// Сообщение о том, что проверка не выполнена (например, недоступны правила).
+function displayFailure(message) {
+    const resultArea = document.getElementById('resultArea');
+
+    resultArea.innerHTML = `
+        <div class="result-failure">
+            <i class="bi bi-exclamation-triangle"></i>
+            <h5 class="mt-2">${escapeHtml(message)}</h5>
+            <p class="mb-0">Проверка не выполнена. Попробуйте ещё раз или сообщите администратору.</p>
+        </div>
+    `;
+    resultArea.classList.remove('d-none');
+}
+
+function escapeHtml(value) {
+    return String(value)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+}
 
 // Показать оверлей загрузки
 function showLoadingOverlay() {
@@ -117,6 +213,20 @@ function displayResults(errors) {
         });
         
         errorsHtml += '</div>';
+
+        // Заметки оператора (видны только после входа) — внизу результата.
+        const notes = [];
+        errors.forEach(error => {
+            const note = (error.note || '').replace(/^#/, '').trim();
+            if (note && notes.indexOf(note) === -1) notes.push(note);
+        });
+
+        if (notes.length) {
+            errorsHtml += '<div class="result-notes">' +
+                notes.map(note => `<span class="note-tag">#${escapeHtml(note)}</span>`).join('') +
+                '</div>';
+        }
+
         resultArea.innerHTML = errorsHtml;
     }
     

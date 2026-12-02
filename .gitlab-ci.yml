@@ -12,6 +12,6 @@ deploy:
   environment:
     name: production
   script:
-    - docker compose up -d
+    - docker compose up -d --remove-orphans
   only:
     - main

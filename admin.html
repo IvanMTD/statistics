@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Правила проверки</title>
+    <link rel="icon" href="favicon.ico" sizes="32x32">
+    <link rel="icon" href="favicon.svg" type="image/svg+xml">
+    <!-- Шрифт Merriweather (локально, без внешнего CDN) -->
+    <link href="js/engine/merriweather.css" rel="stylesheet">
+    <!-- Bootstrap 5 (локально) -->
+    <link href="js/engine/bootstrap.min.css" rel="stylesheet">
+    <!-- Bootstrap Icons (локально) -->
+    <link href="js/engine/bootstrap-icons.min.css" rel="stylesheet">
+    <!-- Custom CSS -->
+    <link rel="stylesheet" href="css/style.css">
+    <link rel="stylesheet" href="css/admin.css">
+</head>
+<body>
+    <div class="admin-shell">
+        <header class="admin-header">
+            <div>
+                <h1 class="admin-title">Правила проверки</h1>
+                <p class="admin-subtitle mb-0">
+                    Всего правил: <span id="rulesCount">0</span>
+                    <span id="dirtyMark" class="dirty-mark d-none">· есть несохранённые изменения</span>
+                </p>
+            </div>
+
+            <div class="admin-actions">
+                <a class="btn btn-outline-secondary btn-sm" href="index.html">
+                    <i class="bi bi-arrow-left"></i> К проверке
+                </a>
+                <button class="btn btn-outline-success btn-sm" id="addRuleBtn" type="button">
+                    <i class="bi bi-plus-lg"></i> Добавить правило
+                </button>
+                <button class="btn btn-primary btn-sm" id="saveBtn" type="button" disabled>
+                    <i class="bi bi-save"></i> Сохранить
+                </button>
+                <button class="btn btn-outline-danger btn-sm" id="logoutBtn" type="button" title="Выйти">
+                    <i class="bi bi-box-arrow-right"></i>
+                </button>
+            </div>
+        </header>
+
+        <div id="alertBox" class="alert d-none" role="alert"></div>
+
+        <!-- Форма правила -->
+        <section id="editor" class="editor d-none">
+            <div class="editor-head">
+                <h2 class="editor-title" id="editorTitle">Новое правило</h2>
+                <button class="btn-close" type="button" id="editorClose" aria-label="Закрыть"></button>
+            </div>
+
+            <form id="ruleForm">
+                <div class="row g-3">
+                    <div class="col-md-2">
+                        <label class="form-label" for="fId">ID</label>
+                        <input class="form-control" type="text" id="fId" placeholder="15">
+                    </div>
+
+                    <div class="col-md-5">
+                        <label class="form-label" for="fSection">Раздел</label>
+                        <input class="form-control" type="text" id="fSection" placeholder="Раздел 2">
+                    </div>
+
+                    <div class="col-md-5">
+                        <label class="form-label" for="fNote">Заметка оператора</label>
+                        <input class="form-control" type="text" id="fNote"
+                               placeholder="видна только после входа">
+                    </div>
+
+                    <div class="col-12">
+                        <label class="form-label" for="fFormula">Формула-условие ошибки</label>
+                        <textarea class="form-control code-input" id="fFormula" rows="2"
+                                  placeholder="=СУММ('Раздел 2'!$Q11:$R11)<'Раздел 2'!$L11"></textarea>
+                        <div class="form-text">Если формула вернула ИСТИНА, правило считается сработавшим.</div>
+                    </div>
+
+                    <div class="col-12">
+                        <label class="form-label" for="fError">Текст ошибки</label>
+                        <input class="form-control" type="text" id="fError"
+                               placeholder="${section}, строка ${row}: заполните графы 11 и 12">
+                        <div class="form-text">Доступны подстановки: ${section}, ${row}, ${col}, ${value}, ${cells}.</div>
+                    </div>
+
+                    <div class="col-md-6">
+                        <label class="form-label" for="fRows">Строки</label>
+                        <input class="form-control" type="text" id="fRows" placeholder="11-323, 326">
+                        <div class="form-text">Через запятую: номер или диапазон. Пусто — формула считается один раз.</div>
+                    </div>
+
+                    <div class="col-md-6">
+                        <label class="form-label" for="fRanges">Диапазоны</label>
+                        <input class="form-control" type="text" id="fRanges" placeholder="Раздел 2!I11:J16">
+                        <div class="form-text">Поячеечная проверка через <code>@</code>. Заполняется вместо строк.</div>
+                    </div>
+                </div>
+
+                <div class="editor-foot">
+                    <button class="btn btn-primary" type="submit" id="editorSave">
+                        <i class="bi bi-check-lg"></i> Применить
+                    </button>
+                    <button class="btn btn-outline-secondary" type="button" id="editorCancel">Отмена</button>
+                </div>
+            </form>
+        </section>
+
+        <!-- Список правил -->
+        <div class="table-wrap">
+            <table class="table rules-table align-middle mb-0">
+                <thead>
+                    <tr>
+                        <th class="col-id">ID</th>
+                        <th>Формула</th>
+                        <th class="col-error">Сообщение</th>
+                        <th class="col-scope">Область</th>
+                        <th class="col-note">Заметка</th>
+                        <th class="col-actions"></th>
+                    </tr>
+                </thead>
+                <tbody id="rulesBody"></tbody>
+            </table>
+        </div>
+
+        <p class="admin-hint">
+            Правила хранятся в <code>data/ruleset.json</code> на сервере. Сохранение заменяет файл целиком.
+        </p>
+    </div>
+
+    <!-- Bootstrap 5 JS Bundle (локально) -->
+    <script src="js/engine/bootstrap.bundle.min.js"></script>
+    <script src="js/formula-engine.js"></script>
+    <script src="js/auth.js"></script>
+    <script src="js/admin.js"></script>
+</body>
+</html>

@@ -1,0 +1,160 @@
+/* Стили страниц входа и управления правилами */
+
+.auth-card {
+    width: 100%;
+    max-width: 420px;
+}
+
+.auth-subtitle {
+    font-size: 0.9rem;
+    color: #6c757d;
+}
+
+.auth-back {
+    font-size: 0.875rem;
+    text-decoration: none;
+}
+
+.auth-back:hover {
+    text-decoration: underline;
+}
+
+/* Каркас админки */
+.admin-shell {
+    max-width: 1240px;
+    margin: 0 auto;
+    padding: 2rem 1.25rem 3rem;
+}
+
+.admin-header {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 1rem;
+    align-items: flex-start;
+    justify-content: space-between;
+    margin-bottom: 1.25rem;
+}
+
+.admin-title {
+    margin: 0;
+    font-size: 1.5rem;
+    font-weight: 700;
+    color: #343a40;
+}
+
+.admin-subtitle {
+    font-size: 0.875rem;
+    color: #6c757d;
+}
+
+.dirty-mark {
+    color: #dc3545;
+    font-weight: 600;
+}
+
+.admin-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+}
+
+/* Таблица правил */
+.table-wrap {
+    overflow: auto;
+    border: 1px solid #dee2e6;
+    border-radius: 10px;
+    background-color: #fff;
+    box-shadow: 0 2px 4px rgba(0, 0, 0, 0.05);
+}
+
+.rules-table {
+    font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+    font-size: 0.875rem;
+}
+
+.rules-table thead th {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    border-bottom-width: 2px;
+    background-color: #f8f9fa;
+    color: #495057;
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+.rules-table td {
+    vertical-align: top;
+}
+
+.rules-table .col-id {
+    width: 4rem;
+}
+
+.rules-table .col-error {
+    width: 26%;
+}
+
+.rules-table .col-scope {
+    width: 18%;
+}
+
+.rules-table .col-note {
+    width: 14%;
+}
+
+.rules-table .col-actions {
+    width: 6.5rem;
+    white-space: nowrap;
+}
+
+.cell-formula code {
+    font-size: 0.78rem;
+    color: #0d6efd;
+    word-break: break-word;
+}
+
+.cell-scope {
+    font-size: 0.8rem;
+    color: #6c757d;
+}
+
+/* Форма правила */
+.editor {
+    margin-bottom: 1.25rem;
+    padding: 1.25rem;
+    border: 1px solid #dee2e6;
+    border-radius: 10px;
+    background-color: #fff;
+    box-shadow: 0 2px 4px rgba(0, 0, 0, 0.05);
+}
+
+.editor-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 1rem;
+}
+
+.editor-title {
+    margin: 0;
+    font-size: 1.05rem;
+    font-weight: 700;
+}
+
+.editor-foot {
+    display: flex;
+    gap: 0.5rem;
+    margin-top: 1.25rem;
+}
+
+.code-input {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 0.85rem;
+}
+
+.admin-hint {
+    margin-top: 1rem;
+    font-size: 0.8rem;
+    color: #6c757d;
+}

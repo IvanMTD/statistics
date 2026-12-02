@@ -69,3 +69,6 @@ Thumbs.db
 
 # Original rules preserved
 *.log
+
+# Рабочий набор правил (создаётся контейнером stat-api из ruleset.json)
+data/

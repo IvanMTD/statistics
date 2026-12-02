@@ -5,3 +5,24 @@ services:
     container_name: stat-app
     ports:
       - "8002:80"
+    depends_on:
+      - stat-api
+    restart: unless-stopped
+
+  stat-api:
+    build:
+      context: .
+      dockerfile: server/Dockerfile
+    image: stat-api
+    container_name: stat-api
+    environment:
+      # Учётная запись для управления правилами: одна на всё приложение.
+      # Пароль по умолчанию, в GitLab переопределяется переменной STAT_ADMIN_PASSWORD.
+      # Вместо пароля можно задать хеш (см. README): STAT_ADMIN_PASSWORD_HASH.
+      STAT_ADMIN_USER: "stat"
+      STAT_ADMIN_PASSWORD: "${STAT_ADMIN_PASSWORD:-fcpsr}"
+      DATA_DIR: "/app/data"
+    volumes:
+      # Папка с правилами на хосте — файл видно и можно править с сервера.
+      - "${STAT_DATA_DIR:-/opt/stat/data}:/app/data"
+    restart: unless-stopped

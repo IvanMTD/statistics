@@ -4,18 +4,25 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Загрузка статистики</title>
-    <!-- Подключаем шрифт Merriweather (похож на Times New Roman, но современнее) -->
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Merriweather:wght@300;400;700&display=swap" rel="stylesheet">
-    <!-- Bootstrap 5 CDN -->
-    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link rel="icon" href="favicon.ico" sizes="32x32">
+    <link rel="icon" href="favicon.svg" type="image/svg+xml">
+    <!-- Шрифт Merriweather (локально, без внешнего CDN) -->
+    <link href="js/engine/merriweather.css" rel="stylesheet">
+    <!-- Bootstrap 5 (локально) -->
+    <link href="js/engine/bootstrap.min.css" rel="stylesheet">
+    <!-- Bootstrap Icons (локально) -->
+    <link href="js/engine/bootstrap-icons.min.css" rel="stylesheet">
     <!-- SheetJS для чтения Excel -->
     <script src="/js/xlsx.full.min.js"></script>
     <!-- Custom CSS -->
     <link rel="stylesheet" href="css/style.css">
 </head>
 <body>
+    <!-- Вход и управление правилами -->
+    <a id="authLink" class="auth-link" href="login.html" title="Вход" aria-label="Вход">
+        <i class="bi bi-person"></i>
+    </a>
+
     <div class="container d-flex justify-content-center align-items-center min-vh-100">
         <!-- Карточка -->
         <div id="mainCard" class="card shadow-lg p-4 transition-width" style="max-width: 500px; width: 100%;">
@@ -25,9 +32,23 @@
                     Для проверки заполнения, загрузите файл статистики
                 </h5>
                 
-                <!-- Область загрузки -->
+                <!-- Область загрузки: перетаскивание или выбор файла -->
                 <div id="uploadArea" class="mb-3">
-                    <input class="form-control form-control-lg" type="file" id="fileInput" accept=".xlsx,.xls">
+                    <label id="dropZone" class="dropzone">
+                        <input class="visually-hidden" type="file" id="fileInput" accept=".xlsx,.xls">
+                        <i class="bi bi-cloud-arrow-up dropzone-icon"></i>
+                        <span class="dropzone-title">Перетащите файл сюда</span>
+                        <span class="dropzone-hint">или нажмите, чтобы выбрать · .xlsx, .xls</span>
+                    </label>
+
+                    <div id="fileChip" class="file-chip d-none">
+                        <i class="bi bi-file-earmark-spreadsheet"></i>
+                        <div class="file-chip-text">
+                            <div id="fileName" class="file-chip-name"></div>
+                            <div id="fileSize" class="file-chip-size"></div>
+                        </div>
+                        <button type="button" id="fileClear" class="btn-close ms-auto" aria-label="Убрать файл"></button>
+                    </div>
                 </div>
                 
                 <!-- Кнопка проверить -->
@@ -51,8 +72,10 @@
         </div>
     </div>
     
-    <!-- Bootstrap 5 JS Bundle CDN -->
-    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+    <!-- Bootstrap 5 JS Bundle (локально) -->
+    <script src="js/engine/bootstrap.bundle.min.js"></script>
+    <!-- Вход и кнопка в шапке -->
+    <script src="js/auth.js"></script>
     <!-- Универсальный движок формул Excel -->
     <script src="js/formula-engine.js"></script>
     <!-- Parser for rules -->
