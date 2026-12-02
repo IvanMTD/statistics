@@ -102,6 +102,9 @@
                         <i class="bi bi-check-lg"></i> Применить
                     </button>
                     <button class="btn btn-outline-secondary" type="button" id="editorCancel">Отмена</button>
+                    <button class="btn btn-outline-secondary help-btn ms-auto" type="button"
+                            data-bs-toggle="modal" data-bs-target="#rulesHelp"
+                            title="Как заполнять правило" aria-label="Как заполнять правило">?</button>
                 </div>
             </form>
         </section>
@@ -126,6 +129,116 @@
         <p class="admin-hint">
             Правила хранятся в <code>data/ruleset.json</code> на сервере. Сохранение заменяет файл целиком.
         </p>
+    </div>
+
+    <!-- Мини-справка по заполнению правила -->
+    <div class="modal fade" id="rulesHelp" tabindex="-1" aria-labelledby="rulesHelpTitle" aria-hidden="true">
+        <div class="modal-dialog modal-lg modal-dialog-scrollable">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title" id="rulesHelpTitle">Как заполнять правило</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Закрыть"></button>
+                </div>
+
+                <div class="modal-body">
+                    <p class="help-intro">
+                        Правило срабатывает, когда формула вернула <strong>ИСТИНА</strong> — тогда в отчёт
+                        о проверке попадает ошибка. Ниже четыре типовых случая: от проверки пары ячеек
+                        до сравнения целого диапазона.
+                    </p>
+
+                    <div class="help-example">
+                        <h6 class="help-title">1. Проверка конкретных ячеек</h6>
+                        <p class="help-text">Ссылки с <code>$</code> не сдвигаются, формула считается один раз.</p>
+                        <div class="help-field">Формула</div>
+                        <pre class="help-code">=И('Раздел 1'!$H$5=1; СУММ('Раздел 2'!$I$323:$AF$323)&gt;0)</pre>
+                        <div class="help-field">Текст ошибки</div>
+                        <pre class="help-code">ЦСП не заполняет Раздел 2</pre>
+                        <p class="help-text">Строк и диапазонов нет — проверка выполняется ровно один раз.</p>
+                    </div>
+
+                    <div class="help-example">
+                        <h6 class="help-title">2. Одно условие для многих строк</h6>
+                        <p class="help-text">
+                            Номер строки в формуле пишется без <code>$</code>: движок сам подставит каждую
+                            строку из списка. <code>11-323</code> — диапазон, <code>11</code> — одна строка.
+                        </p>
+                        <div class="help-field">Формула</div>
+                        <pre class="help-code">=СУММ('Раздел 2'!$Q11:$R11)&lt;'Раздел 2'!$L11</pre>
+                        <div class="help-field">Текст ошибки</div>
+                        <pre class="help-code">${section}, строка ${row}: заполните графы 11 и 12 (сейчас ${value})</pre>
+                        <div class="help-field">Строки</div>
+                        <pre class="help-code">11-323</pre>
+                    </div>
+
+                    <div class="help-example">
+                        <h6 class="help-title">3. Проверка каждой ячейки диапазона</h6>
+                        <p class="help-text">
+                            <code>@</code> — текущая ячейка. Все сработавшие ячейки собираются в одну ошибку,
+                            их адреса попадают в <code>${cells}</code>.
+                        </p>
+                        <div class="help-field">Формула</div>
+                        <pre class="help-code">=ЕФОРМУЛА(@)</pre>
+                        <div class="help-field">Текст ошибки</div>
+                        <pre class="help-code">В ячейках ${cells} забиты формулы</pre>
+                        <div class="help-field">Диапазоны</div>
+                        <pre class="help-code">Раздел 2!I11:J16, Раздел 2!M11:AF16</pre>
+                    </div>
+
+                    <div class="help-example">
+                        <h6 class="help-title">4. Сравнение с другой строкой</h6>
+                        <p class="help-text"><code>@#10</code> — та же колонка, но строка 10.</p>
+                        <div class="help-field">Формула</div>
+                        <pre class="help-code">=@&gt;@#10</pre>
+                        <div class="help-field">Текст ошибки</div>
+                        <pre class="help-code">Значение больше, чем в строке 10</pre>
+                        <div class="help-field">Диапазоны</div>
+                        <pre class="help-code">Раздел 9!I11:W11</pre>
+                    </div>
+
+                    <h6 class="help-title">Подстановки в текст ошибки</h6>
+                    <table class="table table-sm help-table">
+                        <tbody>
+                            <tr><td><code>${section}</code></td><td>раздел (имя листа) проблемной ячейки</td></tr>
+                            <tr><td><code>${row}</code></td><td>номера строк через запятую</td></tr>
+                            <tr><td><code>${col}</code></td><td>буквы столбцов через запятую</td></tr>
+                            <tr><td><code>${value}</code></td><td>значения ячеек; пустая — «(пусто)»</td></tr>
+                            <tr><td><code>${cells}</code></td><td>адреса ячеек через запятую</td></tr>
+                        </tbody>
+                    </table>
+
+                    <h6 class="help-title">Правила заполнения полей</h6>
+                    <ul class="help-list">
+                        <li><code>rows</code> и <code>ranges</code> взаимоисключающие: если заполнены диапазоны,
+                            список строк игнорируется.</li>
+                        <li><code>$</code> перед колонкой или номером строки фиксирует их при подстановке.</li>
+                        <li>Разделитель аргументов — <code>;</code> или <code>,</code>; имя листа в одинарных
+                            кавычках: <code>'Раздел 2'!$Q11</code>.</li>
+                        <li>Заметка оператора не влияет на проверку: она видна только после входа и выводится
+                            внизу результата через <code>#</code>.</li>
+                        <li>Пустые поля при сохранении удаляются, а правило с формулой, которую движок не
+                            разбирает, сохранить нельзя.</li>
+                    </ul>
+
+                    <h6 class="help-title">Что можно использовать в формуле</h6>
+                    <p class="help-text">
+                        Логика: <code>И</code>, <code>ИЛИ</code>, <code>НЕ</code>, <code>ЕСЛИ</code>,
+                        <code>ЕСЛИОШИБКА</code>. Проверки: <code>ЕЧИСЛО</code>, <code>ЕТЕКСТ</code>,
+                        <code>ЕПУСТО</code>, <code>ЕОШИБКА</code>, <code>ЕФОРМУЛА</code>.
+                        Текст: <code>ДЛСТР</code>, <code>СЖПРОБЕЛЫ</code>, <code>ЛЕВСИМВ</code>,
+                        <code>ПРАВСИМВ</code>, <code>ПСТР</code>, <code>НАЙТИ</code>, <code>ПОДСТАВИТЬ</code>.
+                        Числа: <code>СУММ</code>, <code>МИН</code>, <code>МАКС</code>, <code>СРЗНАЧ</code>,
+                        <code>СЧЁТ</code>, <code>ОКРУГЛ</code>. Ссылки: <code>ВПР</code>,
+                        <code>ИНДЕКС</code>, <code>ПОИСКПОЗ</code>, <code>СТРОКА</code>,
+                        <code>СТОЛБЕЦ</code>. Английские синонимы работают так же.
+                    </p>
+                </div>
+
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-primary" data-bs-dismiss="modal">Понятно</button>
+                </div>
+            </div>
+        </div>
     </div>
 
     <!-- Bootstrap 5 JS Bundle (локально) -->
