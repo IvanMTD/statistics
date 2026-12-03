@@ -103,6 +103,8 @@
                         (off ? ' checked' : '') + ' aria-label="Отключить правило">' +
                 '</td>' +
                 '<td class="col-actions text-end">' +
+                    '<button class="btn btn-sm btn-outline-primary" type="button" data-action="check" title="Проверить формулу">' +
+                        '<i class="bi bi-clipboard-check"></i></button> ' +
                     '<button class="btn btn-sm btn-outline-secondary" type="button" data-action="edit" title="Изменить">' +
                         '<i class="bi bi-pencil"></i></button> ' +
                     '<button class="btn btn-sm btn-outline-danger" type="button" data-action="delete" title="Удалить">' +
@@ -266,6 +268,265 @@
         }
     }
 
+    // --- режимы правок ----------------------------------------------------
+
+    const addRuleBtn = document.getElementById('addRuleBtn');
+    const standardView = document.getElementById('standardView');
+    const manualView = document.getElementById('manualView');
+    const tabStandardBtn = document.getElementById('tabStandardBtn');
+    const tabRawBtn = document.getElementById('tabRawBtn');
+
+    const rawEditor = document.getElementById('rawRules');
+    const rawCheckBtn = document.getElementById('rawCheckBtn');
+    const rawSaveBtn = document.getElementById('rawSaveBtn');
+    const rawResetBtn = document.getElementById('rawResetBtn');
+    const rawStatus = document.getElementById('rawStatus');
+    const rawProblems = document.getElementById('rawProblems');
+
+    let rawParsed = null;   // разобранный и проверенный текст
+    let rawClean = '';      // текст, совпадающий с текущим rules
+    let rawProblemList = [];
+
+    function rulesText() {
+        return JSON.stringify(rules, null, 2) + '\n';
+    }
+
+    function setRawStatus(text, kind) {
+        rawStatus.textContent = text;
+        rawStatus.className = 'raw-status' + (kind ? ' raw-status-' + kind : '');
+    }
+
+    function clearRawCheck() {
+        rawParsed = null;
+        rawProblemList = [];
+        rawSaveBtn.disabled = true;
+        rawProblems.classList.add('d-none');
+        rawProblems.innerHTML = '';
+    }
+
+    function showView(view) {
+        const manual = view === 'manual';
+
+        standardView.classList.toggle('d-none', manual);
+        manualView.classList.toggle('d-none', !manual);
+        tabStandardBtn.classList.toggle('active', !manual);
+        tabRawBtn.classList.toggle('active', manual);
+        tabStandardBtn.setAttribute('aria-selected', String(!manual));
+        tabRawBtn.setAttribute('aria-selected', String(manual));
+
+        // Кнопки стандартного режима в ручном только мешают.
+        addRuleBtn.classList.toggle('d-none', manual);
+        saveBtn.classList.toggle('d-none', manual);
+
+        if (manual) syncRawFromRules();
+    }
+
+    // Текст в поле не затираем, если в нём есть правки: только предупреждаем,
+    // когда таблица успела измениться.
+    function syncRawFromRules() {
+        const current = rulesText();
+
+        if (rawEditor.value.trim() === '' || rawEditor.value === rawClean) {
+            rawEditor.value = current;
+            rawClean = current;
+            clearRawCheck();
+            setRawStatus('');
+            return;
+        }
+
+        if (rawClean !== current) {
+            setRawStatus('В тексте свои правки, таблица тоже менялась — сверьте вручную.', 'warning');
+        }
+    }
+
+    // Позиция из текста ошибки JSON.parse: «... at position 1234 (line 5 column 3)».
+    function jsonErrorOffset(error) {
+        const match = /position (\d+)/.exec(String(error && error.message));
+        return match ? Number(match[1]) : undefined;
+    }
+
+    function checkRawText() {
+        let parsed;
+
+        try {
+            parsed = JSON.parse(rawEditor.value);
+        } catch (e) {
+            return { parsed: null, problems: [{ label: 'JSON', message: e.message, offset: jsonErrorOffset(e) }] };
+        }
+
+        if (!Array.isArray(parsed)) {
+            return { parsed: null, problems: [{ label: 'Структура', message: 'Ожидался массив правил: [ { ... }, ... ]' }] };
+        }
+
+        const problems = [];
+
+        parsed.forEach(function (rule, index) {
+            const label = rule && rule.id !== undefined ? 'id ' + rule.id : '№ ' + (index + 1);
+            const id = rule && rule.id !== undefined ? rule.id : undefined;
+
+            function add(message) {
+                problems.push({ index: index, id: id, label: label, message: message });
+            }
+
+            if (!rule || typeof rule !== 'object' || Array.isArray(rule)) {
+                add('правило должно быть объектом');
+                return;
+            }
+            if (rule.formula !== undefined && typeof rule.formula !== 'string') {
+                add('formula должна быть строкой');
+                return;
+            }
+            if (rule.note !== undefined && typeof rule.note !== 'string') {
+                add('note должна быть строкой');
+                return;
+            }
+            if (rule.disabled !== undefined && typeof rule.disabled !== 'boolean') {
+                add('disabled должен быть true или false');
+                return;
+            }
+            if (rule.rows !== undefined && !Array.isArray(rule.rows)) {
+                add('rows должен быть массивом строк');
+                return;
+            }
+            if (rule.ranges !== undefined && !Array.isArray(rule.ranges)) {
+                add('ranges должен быть массивом строк');
+                return;
+            }
+            if (!rule.formula) return; // шаблон без формулы проверять нечего
+
+            try {
+                ENGINE.parseFormula(rule.formula);
+            } catch (e) {
+                add('формула не разбирается — ' + e.message);
+            }
+        });
+
+        return { parsed: parsed, problems: problems };
+    }
+
+    function renderRawProblems(problems) {
+        rawProblemList = problems;
+
+        if (!problems.length) {
+            rawProblems.classList.add('d-none');
+            rawProblems.innerHTML = '';
+            return;
+        }
+
+        const shown = problems.slice(0, 50);
+
+        rawProblems.innerHTML =
+            '<div class="raw-problems-title">Проверка не пройдена: ' + problems.length + '</div>' +
+            shown.map(function (problem, index) {
+                return '<button type="button" class="raw-problem" data-problem="' + index + '">' +
+                    '<span class="raw-problem-label">' + escapeHtml(problem.label) + '</span> ' +
+                    escapeHtml(problem.message) + '</button>';
+            }).join('') +
+            (problems.length > shown.length
+                ? '<div class="raw-problems-more">показаны первые ' + shown.length + '</div>'
+                : '');
+
+        rawProblems.classList.remove('d-none');
+    }
+
+    function scrollToOffset(textarea, offset) {
+        const line = textarea.value.slice(0, offset).split('\n').length;
+        const lineHeight = parseFloat(getComputedStyle(textarea).lineHeight) || 18;
+        textarea.scrollTop = Math.max(0, (line - 3) * lineHeight);
+    }
+
+    function jumpToProblem(problem) {
+        const text = rawEditor.value;
+
+        if (problem.offset !== undefined) {
+            // ошибка может стоять в самом конце текста — тогда выделяем последний символ
+            const start = Math.min(Math.max(0, problem.offset), Math.max(0, text.length - 1));
+            rawEditor.focus();
+            rawEditor.setSelectionRange(start, Math.min(text.length, start + 1));
+            scrollToOffset(rawEditor, start);
+            return;
+        }
+
+        if (problem.id === undefined) return;
+
+        const needle = '"id": ' + problem.id;
+        const at = text.indexOf(needle);
+        if (at < 0) return;
+
+        rawEditor.focus();
+        rawEditor.setSelectionRange(at, at + needle.length);
+        scrollToOffset(rawEditor, at);
+    }
+
+    rawCheckBtn.addEventListener('click', function () {
+        const result = checkRawText();
+
+        clearRawCheck();
+        renderRawProblems(result.problems);
+
+        if (result.problems.length) {
+            setRawStatus('Найдено проблем: ' + result.problems.length, 'error');
+            return;
+        }
+
+        rawParsed = result.parsed;
+        rawSaveBtn.disabled = false;
+        setRawStatus('Проверка пройдена, правил: ' + result.parsed.length, 'ok');
+    });
+
+    rawSaveBtn.addEventListener('click', async function () {
+        if (!rawParsed) return;
+
+        const previous = rules;
+        rules = rawParsed;
+
+        try {
+            const data = await putRules();
+            if (!data) { rules = previous; return; }
+
+            markDirty(false);
+            render();
+            rawClean = rulesText();
+            rawEditor.value = rawClean;
+            clearRawCheck();
+            setRawStatus('Сохранено, правил: ' + data.count, 'ok');
+            showAlert('success', 'Правила сохранены: ' + data.count);
+        } catch (e) {
+            // файл на сервере не изменился — возвращаем таблице прежнее состояние
+            rules = previous;
+            showAlert('danger', e.message, e.problems);
+
+            if (e.problems && e.problems.length) {
+                renderRawProblems(e.problems.map(function (text) {
+                    return { label: 'сервер', message: text };
+                }));
+                setRawStatus('Сервер отклонил набор', 'error');
+            } else {
+                setRawStatus('Не удалось сохранить', 'error');
+            }
+        }
+    });
+
+    rawResetBtn.addEventListener('click', function () {
+        if (!window.confirm('Заменить текст текущим набором из таблицы?')) return;
+
+        rawEditor.value = rulesText();
+        rawClean = rawEditor.value;
+        clearRawCheck();
+        setRawStatus('Текст восстановлен из таблицы');
+    });
+
+    rawProblems.addEventListener('click', function (event) {
+        const button = event.target.closest('[data-problem]');
+        if (!button) return;
+
+        const problem = rawProblemList[Number(button.dataset.problem)];
+        if (problem) jumpToProblem(problem);
+    });
+
+    tabStandardBtn.addEventListener('click', function () { showView('standard'); });
+    tabRawBtn.addEventListener('click', function () { showView('manual'); });
+
     // --- запуск -----------------------------------------------------------
 
     async function boot() {
@@ -285,12 +546,49 @@
         }
     }
 
+    // --- проверка одного правила ------------------------------------------
+
+    // Проверяем только читаемость формулы: сможет ли парсер её разобрать.
+    function checkRule(index) {
+        const rule = rules[index];
+        const cell = rulesBody.querySelector('tr[data-index="' + index + '"] .cell-formula');
+        if (!rule || !cell) return;
+
+        let ok = false;
+        let message = '';
+
+        try {
+            if (!rule.formula) throw new Error('в правиле нет формулы');
+            ENGINE.parseFormula(rule.formula);
+            ok = true;
+            message = 'формула разбирается';
+        } catch (e) {
+            message = rule.formula ? 'формула не разбирается — ' + e.message : e.message;
+        }
+
+        const old = cell.querySelector('.rule-check');
+        if (old) old.remove();
+
+        const status = document.createElement('div');
+        status.className = 'rule-check ' + (ok ? 'rule-check-ok' : 'rule-check-error');
+        status.innerHTML = ok
+            ? '<i class="bi bi-check-circle-fill"></i> ' + message
+            : '<i class="bi bi-x-circle-fill"></i> ' + escapeHtml(message);
+
+        cell.appendChild(status);
+    }
+
     rulesBody.addEventListener('click', function (event) {
         const button = event.target.closest('[data-action]');
         if (!button) return;
 
         const row = button.closest('tr');
         const index = Number(row.dataset.index);
+
+        if (button.dataset.action === 'check') {
+            checkRule(index);
+            return;
+        }
 
         if (button.dataset.action === 'edit') {
             openEditor(index);
@@ -365,7 +663,7 @@
     });
 
     window.addEventListener('beforeunload', function (event) {
-        if (!dirty) return;
+        if (!dirty && rawEditor.value === rawClean) return;
         event.preventDefault();
         event.returnValue = '';
     });

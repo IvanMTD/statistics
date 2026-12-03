@@ -104,7 +104,7 @@
 }
 
 .rules-table .col-actions {
-    width: 6.5rem;
+    width: 9rem;
     white-space: nowrap;
 }
 
@@ -133,6 +133,21 @@
     font-size: 0.78rem;
     color: #0d6efd;
     word-break: break-word;
+}
+
+/* Результат проверки одного правила */
+.rule-check {
+    margin-top: 0.35rem;
+    font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+    font-size: 0.75rem;
+}
+
+.rule-check-ok {
+    color: #198754;
+}
+
+.rule-check-error {
+    color: #dc3545;
 }
 
 .cell-scope {
@@ -178,6 +193,112 @@
     margin-top: 1rem;
     font-size: 0.8rem;
     color: #6c757d;
+}
+
+/* Вкладки режимов правки */
+.admin-tabs {
+    margin-bottom: 1rem;
+    font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+    font-size: 0.9rem;
+}
+
+.admin-tabs .nav-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    color: #495057;
+}
+
+.admin-tabs .nav-link.active {
+    color: #0d6efd;
+    font-weight: 600;
+}
+
+/* Ручная правка ruleset целиком */
+.raw-hint {
+    font-size: 0.85rem;
+    color: #6c757d;
+    margin-bottom: 0.75rem;
+}
+
+/* селектор с элементом нужен, чтобы перебить min-height у textarea.form-control */
+textarea.raw-editor {
+    min-height: 62vh;
+    padding: 0.75rem;
+    font-size: 0.8rem;
+    line-height: 1.45;
+    white-space: pre;
+    overflow: auto;
+    tab-size: 2;
+}
+
+.raw-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+    margin-top: 0.75rem;
+}
+
+.raw-status {
+    font-size: 0.85rem;
+    color: #6c757d;
+}
+
+.raw-status-ok {
+    color: #198754;
+    font-weight: 600;
+}
+
+.raw-status-error {
+    color: #dc3545;
+    font-weight: 600;
+}
+
+.raw-status-warning {
+    color: #997404;
+}
+
+.raw-problems {
+    margin-top: 0.75rem;
+    max-height: 14rem;
+    overflow: auto;
+    padding: 0.5rem 0.75rem;
+    border: 1px solid #f5c2c7;
+    border-radius: 8px;
+    background-color: #fff5f5;
+    font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+    font-size: 0.85rem;
+}
+
+.raw-problems-title {
+    margin-bottom: 0.35rem;
+    font-weight: 600;
+    color: #842029;
+}
+
+.raw-problem {
+    display: block;
+    width: 100%;
+    padding: 0.2rem 0;
+    border: 0;
+    background: none;
+    text-align: left;
+    color: #842029;
+}
+
+.raw-problem:hover {
+    text-decoration: underline;
+}
+
+.raw-problem-label {
+    font-weight: 600;
+}
+
+.raw-problems-more {
+    padding-top: 0.25rem;
+    color: #842029;
+    opacity: 0.75;
 }
 
 /* Кнопка справки и мини-учебник в модалке */

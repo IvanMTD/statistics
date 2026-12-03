@@ -45,97 +45,143 @@
 
         <div id="alertBox" class="alert d-none" role="alert"></div>
 
-        <!-- Форма правила -->
-        <section id="editor" class="editor d-none">
-            <div class="editor-head">
-                <h2 class="editor-title" id="editorTitle">Новое правило</h2>
-                <button class="btn-close" type="button" id="editorClose" aria-label="Закрыть"></button>
+        <!-- Два режима правок -->
+        <ul class="nav nav-tabs admin-tabs" role="tablist">
+            <li class="nav-item" role="presentation">
+                <button class="nav-link active" id="tabStandardBtn" type="button" role="tab"
+                        aria-controls="standardView" aria-selected="true">
+                    <i class="bi bi-list-check"></i> Стандартные правки
+                </button>
+            </li>
+            <li class="nav-item" role="presentation">
+                <button class="nav-link" id="tabRawBtn" type="button" role="tab"
+                        aria-controls="manualView" aria-selected="false">
+                    <i class="bi bi-filetype-json"></i> Ручная правка
+                </button>
+            </li>
+        </ul>
+
+        <!-- Стандартный режим: форма одного правила и таблица -->
+        <div id="standardView">
+
+            <!-- Форма правила -->
+            <section id="editor" class="editor d-none">
+                <div class="editor-head">
+                    <h2 class="editor-title" id="editorTitle">Новое правило</h2>
+                    <button class="btn-close" type="button" id="editorClose" aria-label="Закрыть"></button>
+                </div>
+
+                <form id="ruleForm">
+                    <div class="row g-3">
+                        <div class="col-md-2">
+                            <label class="form-label" for="fId">ID</label>
+                            <input class="form-control" type="text" id="fId" placeholder="15">
+                        </div>
+
+                        <div class="col-md-5">
+                            <label class="form-label" for="fSection">Раздел</label>
+                            <input class="form-control" type="text" id="fSection" placeholder="Раздел 2">
+                        </div>
+
+                        <div class="col-md-5">
+                            <label class="form-label" for="fNote">Заметка оператора</label>
+                            <input class="form-control" type="text" id="fNote"
+                                   placeholder="видна только после входа">
+                        </div>
+
+                        <div class="col-12">
+                            <label class="form-label" for="fFormula">Формула-условие ошибки</label>
+                            <textarea class="form-control code-input" id="fFormula" rows="2"
+                                      placeholder="=СУММ('Раздел 2'!$Q11:$R11)<'Раздел 2'!$L11"></textarea>
+                            <div class="form-text">Если формула вернула ИСТИНА, правило считается сработавшим.</div>
+                        </div>
+
+                        <div class="col-12">
+                            <label class="form-label" for="fError">Текст ошибки</label>
+                            <input class="form-control" type="text" id="fError"
+                                   placeholder="${section}, строка ${row}: заполните графы 11 и 12">
+                            <div class="form-text">Доступны подстановки: ${section}, ${row}, ${col}, ${value}, ${cells}.</div>
+                        </div>
+
+                        <div class="col-md-6">
+                            <label class="form-label" for="fRows">Строки</label>
+                            <input class="form-control" type="text" id="fRows" placeholder="11-323, 326">
+                            <div class="form-text">Через запятую: номер или диапазон. Пусто — формула считается один раз.</div>
+                        </div>
+
+                        <div class="col-md-6">
+                            <label class="form-label" for="fRanges">Диапазоны</label>
+                            <input class="form-control" type="text" id="fRanges" placeholder="Раздел 2!I11:J16">
+                            <div class="form-text">Поячеечная проверка через <code>@</code>. Заполняется вместо строк.</div>
+                        </div>
+                    </div>
+
+                    <div class="editor-foot">
+                        <button class="btn btn-primary" type="submit" id="editorSave">
+                            <i class="bi bi-check-lg"></i> Применить
+                        </button>
+                        <button class="btn btn-outline-secondary" type="button" id="editorCancel">Отмена</button>
+                        <button class="btn btn-outline-secondary help-btn ms-auto" type="button"
+                                data-bs-toggle="modal" data-bs-target="#rulesHelp"
+                                title="Как заполнять правило" aria-label="Как заполнять правило">?</button>
+                    </div>
+                </form>
+            </section>
+
+            <!-- Список правил -->
+            <div class="table-wrap">
+                <table class="table rules-table align-middle mb-0">
+                    <thead>
+                        <tr>
+                            <th class="col-id">ID</th>
+                            <th>Формула</th>
+                            <th class="col-error">Сообщение</th>
+                            <th class="col-scope">Область</th>
+                            <th class="col-note">Заметка</th>
+                            <th class="col-disabled">
+                                <div class="d-flex align-items-center gap-2">
+                                    <span>Отключено</span>
+                                    <input class="form-check-input mt-0" type="checkbox" id="toggleAll"
+                                           title="Отключить все правила" aria-label="Отключить все правила">
+                                </div>
+                            </th>
+                            <th class="col-actions"></th>
+                        </tr>
+                    </thead>
+                    <tbody id="rulesBody"></tbody>
+                </table>
             </div>
 
-            <form id="ruleForm">
-                <div class="row g-3">
-                    <div class="col-md-2">
-                        <label class="form-label" for="fId">ID</label>
-                        <input class="form-control" type="text" id="fId" placeholder="15">
-                    </div>
-
-                    <div class="col-md-5">
-                        <label class="form-label" for="fSection">Раздел</label>
-                        <input class="form-control" type="text" id="fSection" placeholder="Раздел 2">
-                    </div>
-
-                    <div class="col-md-5">
-                        <label class="form-label" for="fNote">Заметка оператора</label>
-                        <input class="form-control" type="text" id="fNote"
-                               placeholder="видна только после входа">
-                    </div>
-
-                    <div class="col-12">
-                        <label class="form-label" for="fFormula">Формула-условие ошибки</label>
-                        <textarea class="form-control code-input" id="fFormula" rows="2"
-                                  placeholder="=СУММ('Раздел 2'!$Q11:$R11)<'Раздел 2'!$L11"></textarea>
-                        <div class="form-text">Если формула вернула ИСТИНА, правило считается сработавшим.</div>
-                    </div>
-
-                    <div class="col-12">
-                        <label class="form-label" for="fError">Текст ошибки</label>
-                        <input class="form-control" type="text" id="fError"
-                               placeholder="${section}, строка ${row}: заполните графы 11 и 12">
-                        <div class="form-text">Доступны подстановки: ${section}, ${row}, ${col}, ${value}, ${cells}.</div>
-                    </div>
-
-                    <div class="col-md-6">
-                        <label class="form-label" for="fRows">Строки</label>
-                        <input class="form-control" type="text" id="fRows" placeholder="11-323, 326">
-                        <div class="form-text">Через запятую: номер или диапазон. Пусто — формула считается один раз.</div>
-                    </div>
-
-                    <div class="col-md-6">
-                        <label class="form-label" for="fRanges">Диапазоны</label>
-                        <input class="form-control" type="text" id="fRanges" placeholder="Раздел 2!I11:J16">
-                        <div class="form-text">Поячеечная проверка через <code>@</code>. Заполняется вместо строк.</div>
-                    </div>
-                </div>
-
-                <div class="editor-foot">
-                    <button class="btn btn-primary" type="submit" id="editorSave">
-                        <i class="bi bi-check-lg"></i> Применить
-                    </button>
-                    <button class="btn btn-outline-secondary" type="button" id="editorCancel">Отмена</button>
-                    <button class="btn btn-outline-secondary help-btn ms-auto" type="button"
-                            data-bs-toggle="modal" data-bs-target="#rulesHelp"
-                            title="Как заполнять правило" aria-label="Как заполнять правило">?</button>
-                </div>
-            </form>
-        </section>
-
-        <!-- Список правил -->
-        <div class="table-wrap">
-            <table class="table rules-table align-middle mb-0">
-                <thead>
-                    <tr>
-                        <th class="col-id">ID</th>
-                        <th>Формула</th>
-                        <th class="col-error">Сообщение</th>
-                        <th class="col-scope">Область</th>
-                        <th class="col-note">Заметка</th>
-                        <th class="col-disabled">
-                            <div class="d-flex align-items-center gap-2">
-                                <span>Отключено</span>
-                                <input class="form-check-input mt-0" type="checkbox" id="toggleAll"
-                                       title="Отключить все правила" aria-label="Отключить все правила">
-                            </div>
-                        </th>
-                        <th class="col-actions"></th>
-                    </tr>
-                </thead>
-                <tbody id="rulesBody"></tbody>
-            </table>
+            <p class="admin-hint">
+                Правила хранятся в <code>data/ruleset.json</code> на сервере. Сохранение заменяет файл целиком.
+            </p>
         </div>
 
-        <p class="admin-hint">
-            Правила хранятся в <code>data/ruleset.json</code> на сервере. Сохранение заменяет файл целиком.
-        </p>
+        <!-- Ручной режим: весь ruleset в текстовом виде -->
+        <div id="manualView" class="d-none">
+            <p class="raw-hint">
+                Полное содержимое <code>data/ruleset.json</code>. Поправьте текст и нажмите
+                «Проверить»: кнопка сохранения включится только после успешной проверки JSON и формул.
+            </p>
+
+            <textarea id="rawRules" class="form-control code-input raw-editor" spellcheck="false"
+                      wrap="off" aria-label="Содержимое ruleset.json"></textarea>
+
+            <div class="raw-actions">
+                <button class="btn btn-outline-primary" type="button" id="rawCheckBtn">
+                    <i class="bi bi-check2-circle"></i> Проверить
+                </button>
+                <button class="btn btn-primary" type="button" id="rawSaveBtn" disabled>
+                    <i class="bi bi-save"></i> Сохранить
+                </button>
+                <button class="btn btn-outline-secondary" type="button" id="rawResetBtn">
+                    <i class="bi bi-arrow-counterclockwise"></i> Вернуть из таблицы
+                </button>
+                <span class="raw-status" id="rawStatus"></span>
+            </div>
+
+            <div id="rawProblems" class="raw-problems d-none"></div>
+        </div>
     </div>
 
     <!-- Мини-справка по заполнению правила -->
