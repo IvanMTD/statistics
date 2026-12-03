@@ -203,8 +203,13 @@ function displayResults(errors) {
                 .map(cell => `<span class="error-tag tag-cell">${cell}</span>`)
                 .join('');
 
+            const idTag = error.id === undefined || error.id === null || error.id === ''
+                ? ''
+                : `<span class="error-id">id ошибки ${escapeHtml(error.id)}</span>`;
+
             errorsHtml += `
                 <div class="error-item">
+                    ${idTag}
                     <span class="error-tag tag-section">${error.section}</span>
                     ${cellTags}
                     <span class="error-description">${error.description}</span>

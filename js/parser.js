@@ -81,6 +81,8 @@
         };
 
         return {
+            // id правила из набора — по нему оператор находит правило в админке.
+            id: rule.id,
             section: section,
             cell: labels.join(', '),
             cellList: labels,

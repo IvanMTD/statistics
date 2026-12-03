@@ -194,6 +194,20 @@ body {
     color: #000;
 }
 
+/* Номер сработавшего правила в начале записи об ошибке */
+.error-id {
+    display: inline-block;
+    margin-right: 0.5rem;
+    padding: 0.25rem 0.6rem;
+    border: 1px solid #ced4da;
+    border-radius: 6px;
+    background-color: #f8f9fa;
+    color: #495057;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 0.8rem;
+    white-space: nowrap;
+}
+
 .tag-cell {
     background-color: #17a2b8;
     color: #fff;
