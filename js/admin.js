@@ -268,6 +268,148 @@
         }
     }
 
+    // --- API-ключ ---------------------------------------------------------
+
+    const apiKeyInput = document.getElementById('apiKeyInput');
+    const apiKeyStatus = document.getElementById('apiKeyStatus');
+    const generateKeyBtn = document.getElementById('generateKeyBtn');
+    const saveKeyBtn = document.getElementById('saveKeyBtn');
+    const apiKeyExample = document.getElementById('apiKeyExample');
+    const curlExample = document.getElementById('curlExample');
+    const copyCurlBtn = document.getElementById('copyCurlBtn');
+
+    let keyExists = false;
+    let keyStored = '';
+
+    function setKeyStatus(text, kind) {
+        apiKeyStatus.textContent = text;
+        apiKeyStatus.className = 'api-key-status' + (kind ? ' api-key-status-' + kind : '');
+    }
+
+    // Готовый пример запроса с действующим ключом и текущим адресом админки.
+    function curlText(key) {
+        return 'curl -X POST ' + location.origin + '/api/check \\\n' +
+            '  -H "X-API-Key: ' + key + '" \\\n' +
+            '  -F "file=@5ФК.xlsx"';
+    }
+
+    function showCurlExample(key) {
+        if (!key) {
+            apiKeyExample.classList.add('d-none');
+            curlExample.textContent = '';
+            return;
+        }
+        curlExample.textContent = curlText(key);
+        apiKeyExample.classList.remove('d-none');
+    }
+
+    function updateKeyButton() {
+        const value = apiKeyInput.value.trim();
+        saveKeyBtn.disabled = value.length < 16 || value === keyStored;
+        saveKeyBtn.textContent = keyExists ? 'Обновить' : 'Сохранить';
+    }
+
+    function applyKeyState(data) {
+        keyExists = !!data.exists;
+        keyStored = keyExists ? data.key : '';
+        apiKeyInput.value = keyStored;
+
+        if (keyExists) {
+            const when = data.updated ? new Date(data.updated).toLocaleString('ru-RU') : '';
+            setKeyStatus(when ? 'ключ задан, обновлён ' + when : 'ключ задан', 'ok');
+        } else {
+            setKeyStatus('ключа нет — сгенерируйте и сохраните', 'warning');
+        }
+
+        showCurlExample(keyStored);
+        updateKeyButton();
+    }
+
+    async function copyCurl() {
+        const text = curlExample.textContent;
+        if (!text) return;
+
+        try {
+            await navigator.clipboard.writeText(text);
+        } catch (e) {
+            // без https буфер недоступен — хотя бы выделяем текст для Ctrl+C
+            const range = document.createRange();
+            range.selectNodeContents(curlExample);
+            const selection = window.getSelection();
+            selection.removeAllRanges();
+            selection.addRange(range);
+            return;
+        }
+
+        const label = copyCurlBtn.innerHTML;
+        copyCurlBtn.innerHTML = '<i class="bi bi-check-lg"></i> Скопировано';
+        setTimeout(function () { copyCurlBtn.innerHTML = label; }, 1500);
+    }
+
+    async function loadApiKey() {
+        try {
+            const res = await fetch('/api/api-key', { cache: 'no-store' });
+            if (res.status === 401) {
+                window.location.replace('login.html');
+                return;
+            }
+            if (!res.ok) throw new Error('HTTP ' + res.status);
+            applyKeyState(await res.json());
+        } catch (e) {
+            setKeyStatus('не удалось получить ключ: ' + e.message, 'error');
+        }
+    }
+
+    function generateKey() {
+        const bytes = new Uint8Array(32);
+        crypto.getRandomValues(bytes);
+        apiKeyInput.value = Array.from(bytes, function (b) {
+            return b.toString(16).padStart(2, '0');
+        }).join('');
+        updateKeyButton();
+    }
+
+    async function saveKey() {
+        const key = apiKeyInput.value.trim();
+        if (key.length < 16) return;
+
+        saveKeyBtn.disabled = true;
+
+        try {
+            const res = await fetch('/api/api-key', {
+                method: keyExists ? 'PUT' : 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ key: key })
+            });
+
+            if (res.status === 401) {
+                window.location.replace('login.html');
+                return;
+            }
+
+            const data = await res.json().catch(function () { return {}; });
+
+            if (!res.ok) {
+                showAlert('danger', data.error || 'Не удалось сохранить ключ');
+                // состояние на сервере могло измениться — перечитываем
+                await loadApiKey();
+                return;
+            }
+
+            const wasNew = !keyExists;
+            applyKeyState(data);
+            showAlert('success', wasNew ? 'API-ключ сохранён' : 'API-ключ обновлён');
+        } catch (e) {
+            showAlert('danger', 'Сервер недоступен: ' + e.message);
+            updateKeyButton();
+        }
+    }
+
+    generateKeyBtn.addEventListener('click', generateKey);
+    saveKeyBtn.addEventListener('click', saveKey);
+    apiKeyInput.addEventListener('input', updateKeyButton);
+    copyCurlBtn.addEventListener('click', copyCurl);
+
     // --- режимы правок ----------------------------------------------------
 
     const addRuleBtn = document.getElementById('addRuleBtn');
@@ -535,6 +677,8 @@
             window.location.replace('login.html');
             return;
         }
+
+        loadApiKey();
 
         try {
             const res = await fetch('/api/ruleset', { cache: 'no-store' });

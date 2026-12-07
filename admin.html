@@ -45,6 +45,43 @@
 
         <div id="alertBox" class="alert d-none" role="alert"></div>
 
+        <!-- API-ключ для внешней проверки -->
+        <section id="apiKeyPanel" class="api-key-panel">
+            <div class="api-key-head">
+                <span class="api-key-title"><i class="bi bi-key"></i> API-ключ</span>
+                <span id="apiKeyStatus" class="api-key-status">проверяю…</span>
+            </div>
+
+            <div class="api-key-row">
+                <input class="form-control code-input" type="text" id="apiKeyInput"
+                       spellcheck="false" autocomplete="off"
+                       placeholder="ключ не задан — сгенерируйте или вставьте свой">
+                <button class="btn btn-outline-secondary" type="button" id="generateKeyBtn">
+                    <i class="bi bi-arrow-repeat"></i> Сгенерировать
+                </button>
+                <button class="btn btn-primary" type="button" id="saveKeyBtn" disabled>Сохранить</button>
+            </div>
+
+            <p class="api-key-hint">
+                Внешняя проверка: <code>POST /api/check</code>, файл — в поле <code>file</code>
+                (multipart/form-data, до 10 МБ). Ключ передаётся заголовком <code>X-API-Key</code>.
+            </p>
+
+            <div id="apiKeyExample" class="api-key-example d-none">
+                <div class="api-key-example-head">
+                    <span><i class="bi bi-info-circle"></i> Подсказка: так этот ключ используется</span>
+                    <button class="btn btn-sm btn-outline-secondary" type="button" id="copyCurlBtn">
+                        <i class="bi bi-clipboard"></i> Копировать
+                    </button>
+                </div>
+                <pre id="curlExample" class="api-key-pre"></pre>
+                <p class="api-key-example-note">
+                    Адрес и имя файла подставьте свои: выше — тот адрес, по которому открыта админка.
+                    Ответ придёт в JSON, ошибки — в массиве <code>errors</code>.
+                </p>
+            </div>
+        </section>
+
         <!-- Два режима правок -->
         <ul class="nav nav-tabs admin-tabs" role="tablist">
             <li class="nav-item" role="presentation">

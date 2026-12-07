@@ -13,10 +13,13 @@ const path = require('path');
 const crypto = require('crypto');
 
 const ENGINE = require('../js/formula-engine.js');
+const PARSER = require('../js/parser.js');
+const XLSX = require('../js/xlsx.full.min.js');
 
 const PORT = Number(process.env.PORT || 3000);
 const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, '..', 'data');
 const RULES_FILE = path.join(DATA_DIR, 'ruleset.json');
+const KEY_FILE = path.join(DATA_DIR, 'api-key.json');
 const SEED_FILE = process.env.SEED_FILE || path.join(__dirname, '..', 'ruleset.json');
 
 const ADMIN_USER = process.env.STAT_ADMIN_USER || 'stat';
@@ -25,6 +28,7 @@ const ADMIN_PASSWORD_HASH = process.env.STAT_ADMIN_PASSWORD_HASH || '';
 
 const SESSION_TTL = 8 * 60 * 60 * 1000;
 const MAX_BODY = 2 * 1024 * 1024;
+const MAX_CHECK_BODY = 10 * 1024 * 1024;
 const LOGIN_WINDOW = 10 * 60 * 1000;
 const LOGIN_LIMIT = 10;
 
@@ -78,6 +82,109 @@ function sessionCookie(token, maxAge, secure) {
 
 function isSecure(req) {
     return String(req.headers['x-forwarded-proto'] || '').toLowerCase() === 'https';
+}
+
+// --- API-ключ -------------------------------------------------------------
+
+function readKey() {
+    try {
+        const stored = JSON.parse(fs.readFileSync(KEY_FILE, 'utf8'));
+        if (!stored || typeof stored.key !== 'string' || !stored.key) return null;
+        return stored;
+    } catch (e) {
+        return null;
+    }
+}
+
+function writeKey(key) {
+    const data = { key: key, updated: new Date().toISOString() };
+    const tmp = KEY_FILE + '.tmp';
+    fs.writeFileSync(tmp, JSON.stringify(data, null, 2) + '\n', 'utf8');
+    fs.chmodSync(tmp, 0o600);
+    fs.renameSync(tmp, KEY_FILE);
+    return data;
+}
+
+// Ключ — печатные символы без пробелов, от 16 до 128 знаков.
+function keyProblem(key) {
+    if (typeof key !== 'string') return 'ключ должен быть строкой';
+    if (key.length < 16) return 'ключ короче 16 символов';
+    if (key.length > 128) return 'ключ длиннее 128 символов';
+    if (!/^[\x21-\x7e]+$/.test(key)) return 'в ключе есть пробелы или непечатные символы';
+    return null;
+}
+
+function keyMatches(provided, stored) {
+    const a = Buffer.from(String(provided || ''));
+    const b = Buffer.from(String(stored || ''));
+    return a.length === b.length && a.length > 0 && crypto.timingSafeEqual(a, b);
+}
+
+// --- разбор загруженного файла -------------------------------------------
+
+function parseMultipart(buffer, boundary) {
+    const delimiter = Buffer.from('--' + boundary);
+    const parts = [];
+    let start = buffer.indexOf(delimiter);
+
+    while (start !== -1) {
+        let from = start + delimiter.length;
+
+        // завершающий «--boundary--»
+        if (buffer[from] === 0x2d && buffer[from + 1] === 0x2d) break;
+        if (buffer[from] === 0x0d && buffer[from + 1] === 0x0a) from += 2;
+
+        const next = buffer.indexOf(delimiter, from);
+        if (next < 0) break;
+
+        let end = next;
+        if (buffer[end - 2] === 0x0d && buffer[end - 1] === 0x0a) end -= 2;
+
+        const chunk = buffer.slice(from, end);
+        const split = chunk.indexOf('\r\n\r\n');
+
+        if (split > 0) {
+            parts.push({
+                head: chunk.slice(0, split).toString('utf8'),
+                body: chunk.slice(split + 4)
+            });
+        }
+
+        start = next;
+    }
+
+    return parts;
+}
+
+function extractUpload(req, body) {
+    const type = String(req.headers['content-type'] || '');
+    const fallbackName = String(req.headers['x-filename'] || 'upload.xlsx');
+
+    if (type.indexOf('multipart/form-data') === -1) {
+        // тело целиком — файл; так проще вызывать из скриптов
+        return { name: fallbackName, body: body };
+    }
+
+    const match = /boundary=(?:"([^"]+)"|([^;]+))/i.exec(type);
+    if (!match) return null;
+
+    const boundary = (match[1] || match[2]).trim();
+    if (!boundary) return null;
+
+    for (const part of parseMultipart(body, boundary)) {
+        const filename = /filename="([^"]*)"/i.exec(part.head);
+        if (filename) return { name: filename[1] || fallbackName, body: part.body };
+    }
+
+    return null;
+}
+
+// xlsx — это zip (PK\x03\x04), xls — OLE2 (D0 CF 11 E0 ...)
+function looksLikeExcel(buffer) {
+    if (!buffer || buffer.length < 8) return false;
+    const zip = buffer[0] === 0x50 && buffer[1] === 0x4b && buffer[2] === 0x03 && buffer[3] === 0x04;
+    const ole = buffer[0] === 0xd0 && buffer[1] === 0xcf && buffer[2] === 0x11 && buffer[3] === 0xe0;
+    return zip || ole;
 }
 
 // --- данные ---------------------------------------------------------------
@@ -177,6 +284,26 @@ function readBody(req) {
             chunks.push(chunk);
         });
         req.on('end', function () { resolve(Buffer.concat(chunks).toString('utf8')); });
+        req.on('error', reject);
+    });
+}
+
+function readBodyBuffer(req, limit) {
+    return new Promise(function (resolve, reject) {
+        let size = 0;
+        const chunks = [];
+        req.on('data', function (chunk) {
+            size += chunk.length;
+            if (size > limit) {
+                const error = new Error('запрос слишком большой');
+                error.tooLarge = true;
+                reject(error);
+                req.destroy();
+                return;
+            }
+            chunks.push(chunk);
+        });
+        req.on('end', function () { resolve(Buffer.concat(chunks)); });
         req.on('error', reject);
     });
 }
@@ -297,6 +424,104 @@ async function handle(req, res) {
         }
 
         return json(res, 200, { count: rules.length });
+    }
+
+    if (route === '/api/api-key' && req.method === 'GET') {
+        if (!currentUser(req)) return json(res, 401, { error: 'Требуется вход' });
+
+        const stored = readKey();
+        if (!stored) return json(res, 200, { exists: false });
+        return json(res, 200, { exists: true, key: stored.key, updated: stored.updated });
+    }
+
+    if (route === '/api/api-key' && (req.method === 'POST' || req.method === 'PUT')) {
+        if (!currentUser(req)) return json(res, 401, { error: 'Требуется вход' });
+
+        const exists = !!readKey();
+        if (req.method === 'POST' && exists) {
+            return json(res, 409, { error: 'Ключ уже задан — используйте обновление' });
+        }
+        if (req.method === 'PUT' && !exists) {
+            return json(res, 404, { error: 'Ключа ещё нет — сначала сохраните новый' });
+        }
+
+        let data;
+        try {
+            data = JSON.parse(await readBody(req) || '{}');
+        } catch (e) {
+            return json(res, 400, { error: 'Некорректный запрос' });
+        }
+
+        const problem = keyProblem(data.key);
+        if (problem) return json(res, 400, { error: problem });
+
+        const saved = writeKey(data.key);
+        return json(res, req.method === 'POST' ? 201 : 200, {
+            exists: true,
+            key: saved.key,
+            updated: saved.updated
+        });
+    }
+
+    // Проверка книги по ключу: сюда ходит внешняя система, входа в админку не нужно.
+    if (route === '/api/check' && req.method === 'POST') {
+        const stored = readKey();
+        if (!stored || !keyMatches(req.headers['x-api-key'], stored.key)) {
+            return json(res, 401, { error: 'Неверный или отсутствующий X-API-Key' });
+        }
+
+        let body;
+        try {
+            body = await readBodyBuffer(req, MAX_CHECK_BODY);
+        } catch (e) {
+            if (e.tooLarge) {
+                return json(res, 413, { error: 'Файл больше ' + Math.round(MAX_CHECK_BODY / 1024 / 1024) + ' МБ' });
+            }
+            return json(res, 400, { error: 'Не удалось прочитать запрос' });
+        }
+
+        const upload = extractUpload(req, body);
+        if (!upload) {
+            return json(res, 400, { error: 'В запросе нет файла: ожидается multipart/form-data с полем file' });
+        }
+
+        if (!looksLikeExcel(upload.body)) {
+            return json(res, 415, { error: 'Файл не похож на Excel (.xlsx или .xls)' });
+        }
+
+        let rules;
+        try {
+            rules = readRules();
+        } catch (e) {
+            console.error('Не удалось прочитать ' + RULES_FILE + ': ' + e.message);
+            return json(res, 500, { error: 'Файл правил повреждён или недоступен' });
+        }
+
+        const started = Date.now();
+        let workbook;
+        try {
+            workbook = XLSX.read(upload.body, { type: 'buffer' });
+        } catch (e) {
+            return json(res, 422, { error: 'Не удалось прочитать файл: ' + e.message });
+        }
+
+        const errors = await PARSER.validateWorkbook(workbook, rules);
+        const ms = Date.now() - started;
+
+        return json(res, 200, {
+            file: { name: upload.name, size: upload.body.length },
+            rules: rules.length,
+            errorsCount: errors.length,
+            ms: ms,
+            errors: errors.map(function (error) {
+                return {
+                    id: error.id === undefined ? null : error.id,
+                    section: error.section,
+                    cells: error.cellList,
+                    description: error.description
+                };
+            })
+        });
     }
 
     return json(res, 404, { error: 'Не найдено' });

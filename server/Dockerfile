@@ -2,7 +2,7 @@ FROM node:20-alpine
 
 WORKDIR /app
 
-COPY js/formula-engine.js /app/js/formula-engine.js
+COPY js/formula-engine.js js/parser.js js/xlsx.full.min.js /app/js/
 COPY server/server.js /app/server/server.js
 COPY ruleset.json /app/ruleset.json
 

@@ -14,11 +14,34 @@ const os = require('os');
 const path = require('path');
 const assert = require('assert');
 
+const XLSX = require('../js/xlsx.full.min.js');
+
 const ROOT = path.join(__dirname, '..');
 const PORT = 3456;
 const BASE = 'http://127.0.0.1:' + PORT;
 
 const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'stat-api-test-'));
+
+// Книга минимальная: на пустом «Разделе 0» срабатывают правила шапки.
+function testWorkbook() {
+    const book = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet([['ООО Тест']]), 'Раздел 0');
+    return XLSX.write(book, { type: 'buffer', bookType: 'xlsx' });
+}
+
+function multipartBody(fileBuffer, filename) {
+    const boundary = '----stattest' + Date.now();
+    const head = Buffer.from(
+        '--' + boundary + '\r\n' +
+        'Content-Disposition: form-data; name="file"; filename="' + filename + '"\r\n' +
+        'Content-Type: application/octet-stream\r\n\r\n');
+    const tail = Buffer.from('\r\n--' + boundary + '--\r\n');
+
+    return {
+        body: Buffer.concat([head, fileBuffer, tail]),
+        contentType: 'multipart/form-data; boundary=' + boundary
+    };
+}
 
 let passed = 0;
 const failures = [];
@@ -155,6 +178,106 @@ async function main() {
             headers: { cookie: auth.cookie }
         })).json();
         check('вошедшему заметка видна', () => assert.strictEqual(adminAfter[0].note, 'проверить вручную'));
+
+        console.log('API-ключ');
+        res = await fetch(BASE + '/api/api-key');
+        check('ключ без входа не отдаётся', () => assert.strictEqual(res.status, 401));
+
+        res = await fetch(BASE + '/api/api-key', { headers: { cookie: auth.cookie } });
+        body = await res.json();
+        check('до сохранения ключа нет', () => assert.strictEqual(body.exists, false));
+
+        res = await fetch(BASE + '/api/api-key', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', cookie: auth.cookie },
+            body: JSON.stringify({ key: 'short' })
+        });
+        check('короткий ключ не сохраняется', () => assert.strictEqual(res.status, 400));
+
+        const key1 = 'test-key-0123456789abcdef';
+        res = await fetch(BASE + '/api/api-key', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', cookie: auth.cookie },
+            body: JSON.stringify({ key: key1 })
+        });
+        body = await res.json();
+        check('новый ключ сохраняется', () => {
+            assert.strictEqual(res.status, 201);
+            assert.strictEqual(body.key, key1);
+        });
+
+        const keyFile = path.join(dataDir, 'api-key.json');
+        check('ключ лёг в файл', () => {
+            assert.ok(fs.existsSync(keyFile));
+            assert.strictEqual(JSON.parse(fs.readFileSync(keyFile, 'utf8')).key, key1);
+        });
+
+        res = await fetch(BASE + '/api/api-key', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', cookie: auth.cookie },
+            body: JSON.stringify({ key: 'another-key-0123456789' })
+        });
+        check('повторное создание поверх ключа запрещено', () => assert.strictEqual(res.status, 409));
+
+        const key2 = 'test-key-fedcba9876543210';
+        res = await fetch(BASE + '/api/api-key', {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json', cookie: auth.cookie },
+            body: JSON.stringify({ key: key2 })
+        });
+        body = await res.json();
+        check('ключ обновляется', () => {
+            assert.strictEqual(res.status, 200);
+            assert.strictEqual(body.key, key2);
+        });
+
+        console.log('Проверка файла по ключу');
+        const xlsx = testWorkbook();
+
+        res = await fetch(BASE + '/api/check', { method: 'POST', body: xlsx });
+        check('без ключа проверка запрещена', () => assert.strictEqual(res.status, 401));
+
+        res = await fetch(BASE + '/api/check', {
+            method: 'POST',
+            headers: { 'X-API-Key': 'wrong-key-0123456789' },
+            body: xlsx
+        });
+        check('с неверным ключом проверка запрещена', () => assert.strictEqual(res.status, 401));
+
+        const wrong = multipartBody(Buffer.from('просто текст, не excel'), 'note.txt');
+        res = await fetch(BASE + '/api/check', {
+            method: 'POST',
+            headers: { 'X-API-Key': key2, 'Content-Type': wrong.contentType },
+            body: wrong.body
+        });
+        check('не Excel отвергается', () => assert.strictEqual(res.status, 415));
+
+        const upload = multipartBody(xlsx, '5ФК.xlsx');
+        res = await fetch(BASE + '/api/check', {
+            method: 'POST',
+            headers: { 'X-API-Key': key2, 'Content-Type': upload.contentType },
+            body: upload.body
+        });
+        body = await res.json();
+        check('multipart с xlsx проверяется', () => {
+            assert.strictEqual(res.status, 200);
+            assert.strictEqual(body.file.name, '5ФК.xlsx');
+            assert.ok(body.rules > 100, 'правил: ' + body.rules);
+            assert.ok(body.errorsCount > 0, 'ошибок: ' + body.errorsCount);
+            assert.ok(body.errors.every(e => typeof e.description === 'string' && Array.isArray(e.cells)));
+            assert.ok(body.errors.some(e => e.id !== null), 'в ответе есть id правил');
+        });
+
+        res = await fetch(BASE + '/api/check', {
+            method: 'POST',
+            headers: { 'X-API-Key': key2, 'X-Filename': 'raw.xlsx' },
+            body: xlsx
+        });
+        body = await res.json();
+        check('сырое тело запроса тоже принимается', () => {
+            assert.strictEqual(res.status, 200);
+            assert.ok(body.errorsCount > 0);
+        });
 
         console.log('Выход');
         res = await fetch(BASE + '/api/logout', { method: 'POST', headers: { cookie: auth.cookie } });
