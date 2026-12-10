@@ -1,6 +1,8 @@
 // Main JavaScript file for statistics project
 
 let loadedWorkbook = null;
+let loadedFileName = '';
+let currentErrors = [];
 
 document.addEventListener('DOMContentLoaded', function() {
     const fileInput = document.getElementById('fileInput');
@@ -40,6 +42,7 @@ document.addEventListener('DOMContentLoaded', function() {
             mainCard.classList.remove('expanded');
 
             fileName.textContent = file.name;
+            loadedFileName = file.name;
             fileSize.textContent = formatSize(file.size);
             fileChip.classList.remove('d-none');
             dropZone.classList.add('d-none');
@@ -49,6 +52,8 @@ document.addEventListener('DOMContentLoaded', function() {
 
     function resetFile() {
         loadedWorkbook = null;
+        loadedFileName = '';
+        currentErrors = [];
         dragDepth = 0;
         fileInput.value = '';
 
@@ -105,6 +110,11 @@ document.addEventListener('DOMContentLoaded', function() {
         document.addEventListener(type, function(event) { event.preventDefault(); });
     });
     
+    // Кнопка выгрузки появляется внутри результатов — ловим клик по контейнеру.
+    resultArea.addEventListener('click', function (event) {
+        if (event.target.closest('#exportNotesBtn')) exportNotes();
+    });
+
     checkBtn.addEventListener('click', function() {
         if (!loadedWorkbook) {
             alert('Файл не загружен');
@@ -193,11 +203,20 @@ function displayResults(errors) {
             </div>
         `;
     } else {
+        currentErrors = errors;
+
         // Есть ошибки - выводим список с тегами
-        let errorsHtml = '<h6 class="text-danger fw-bold mb-3">Найдены ошибки:</h6>';
+        let errorsHtml = `
+            <div class="result-warning">
+                Внимание! В отчёте 5ФК ошибок быть не должно. Если устранить ошибку невозможно,
+                оставьте под ней пояснение причины и нажмите «Выгрузить примечания».
+                Поля обязательны: пока не заполнены все, файл не сформируется.
+            </div>
+        `;
+        errorsHtml += '<h6 class="text-danger fw-bold mb-3 mt-4">Найдены ошибки:</h6>';
         errorsHtml += '<div class="error-list">';
-        
-        errors.forEach(error => {
+
+        errors.forEach((error, index) => {
             // Каждая ячейка — отдельный тег, чтобы не сливались в одно пятно.
             const cellTags = error.cellList
                 .map(cell => `<span class="error-tag tag-cell">${cell}</span>`)
@@ -213,10 +232,14 @@ function displayResults(errors) {
                     <span class="error-tag tag-section">${error.section}</span>
                     ${cellTags}
                     <span class="error-description">${error.description}</span>
+                    <label class="note-label" for="errorNote${index}">Примечание</label>
+                    <textarea class="form-control error-note" id="errorNote${index}" rows="2"
+                              placeholder="Причина, по которой ошибку невозможно устранить"></textarea>
+                    <div class="invalid-feedback">Заполните пояснение — без него файл не сформируется</div>
                 </div>
             `;
         });
-        
+
         errorsHtml += '</div>';
 
         // Заметки оператора (видны только после входа) — внизу результата.
@@ -232,8 +255,84 @@ function displayResults(errors) {
                 '</div>';
         }
 
+        errorsHtml += `
+            <div class="export-block">
+                <button class="btn btn-success btn-lg" type="button" id="exportNotesBtn">
+                    <i class="bi bi-file-earmark-excel"></i> Выгрузить примечания
+                </button>
+            </div>
+        `;
+
         resultArea.innerHTML = errorsHtml;
     }
-    
+
     resultArea.classList.remove('d-none');
+}
+
+// Проверяет примечания и формирует файл с тем же названием, что и книга,
+// плюс «-примечания» перед расширением.
+function exportNotes() {
+    const fields = currentErrors.map(function (error, index) {
+        return document.getElementById('errorNote' + index);
+    });
+
+    let hasEmpty = false;
+
+    fields.forEach(function (field) {
+        if (!field) return;
+        const empty = field.value.trim() === '';
+        field.classList.toggle('is-invalid', empty);
+        if (empty) hasEmpty = true;
+    });
+
+    if (hasEmpty) {
+        // к началу результата: пустые поля будут встречаться при прокрутке вниз
+        const resultArea = document.getElementById('resultArea');
+        if (resultArea) resultArea.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        return;
+    }
+
+    const rows = [['id ошибки', 'Раздел', 'Ячейки', 'Ошибка', 'Примечание']];
+
+    currentErrors.forEach(function (error, index) {
+        rows.push([
+            error.id === undefined || error.id === null ? '' : String(error.id),
+            error.section,
+            error.cellList.join(', '),
+            error.description,
+            fields[index].value.trim()
+        ]);
+    });
+
+    const sheet = XLSX.utils.aoa_to_sheet(rows);
+    sheet['!cols'] = [{ wch: 10 }, { wch: 18 }, { wch: 40 }, { wch: 60 }, { wch: 50 }];
+
+    const book = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(book, sheet, 'Примечания');
+
+    const data = XLSX.write(book, { bookType: 'xlsx', type: 'array' });
+    downloadFile(data, notesFileName());
+}
+
+function notesFileName() {
+    const name = loadedFileName || 'отчёт';
+    const dot = name.lastIndexOf('.');
+    const base = dot > 0 ? name.slice(0, dot) : name;
+    return base + '-примечания.xlsx';
+}
+
+function downloadFile(buffer, name) {
+    const blob = new Blob([buffer], {
+        type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+    });
+    const url = URL.createObjectURL(blob);
+
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = name;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+
+    setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
 }

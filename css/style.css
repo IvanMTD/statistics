@@ -231,6 +231,41 @@ body {
     box-shadow: 0 2px 4px rgba(0,0,0,0.05);
 }
 
+/* Предупреждение над списком ошибок */
+.result-warning {
+    padding: 1rem 1.25rem;
+    border: 2px solid #ffc107;
+    border-radius: 10px;
+    background-color: #fff8e6;
+    color: #664d03;
+    font-size: 0.9rem;
+    line-height: 1.5;
+}
+
+/* Поле примечания под каждой ошибкой */
+.note-label {
+    display: block;
+    margin-top: 0.85rem;
+    margin-bottom: 0.25rem;
+    font-size: 0.8rem;
+    font-weight: 600;
+    color: #495057;
+}
+
+.error-note {
+    border-radius: 8px;
+    font-size: 0.875rem;
+    resize: vertical;
+}
+
+/* Кнопка выгрузки по центру снизу */
+.export-block {
+    display: flex;
+    justify-content: center;
+    margin-top: 1.5rem;
+    padding-bottom: 0.5rem;
+}
+
 /* Блокировка взаимодействий при загрузке */
 body.loading {
     pointer-events: none;
