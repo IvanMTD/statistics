@@ -1,9 +1,9 @@
 /* Custom styles for the statistics upload page */
 
-/* Подключаем шрифт Merriweather */
+/* Шрифт Source Code Pro (локально, js/engine) */
 body {
     background-color: #f8f9fa;
-    font-family: 'Merriweather', serif;
+    font-family: 'Source Code Pro', monospace;
 }
 
 .card {
