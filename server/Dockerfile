@@ -4,6 +4,7 @@ WORKDIR /app
 
 COPY js/formula-engine.js js/parser.js js/xlsx.full.min.js /app/js/
 COPY server/server.js /app/server/server.js
+COPY server/migrations.js /app/server/migrations.js
 COPY server/migrations /app/server/migrations/
 COPY ruleset.json /app/ruleset.json
 
