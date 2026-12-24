@@ -15,8 +15,11 @@ const path = require('path');
 const assert = require('assert');
 
 const XLSX = require('../js/xlsx.full.min.js');
+const { runMigrations } = require('../server/migrations.js');
+const appTextsMigration = require('../server/migrations/001-app-texts.js');
 
 const ROOT = path.join(__dirname, '..');
+const DEFAULT_TEXT = 'Внимание! Все выявленные «Ошибки» подлежат обязательному исправлению. Если по контрольным вопросам данные заполнены верно, но требуют пояснений, зафиксируйте их в строке «Примечание». После проверки и внесения всех правок выгрузите файл с примечаниями и направьте вместе с корректной итоговой версией отчёта. Строка «Примечание» обязательна к заполнению: пока не заполнены все поля, файл не сформируется.';
 const PORT = 3456;
 const BASE = 'http://127.0.0.1:' + PORT;
 
@@ -229,6 +232,103 @@ async function main() {
         check('ключ обновляется', () => {
             assert.strictEqual(res.status, 200);
             assert.strictEqual(body.key, key2);
+        });
+
+        console.log('Тексты предупреждений');
+        res = await fetch(BASE + '/api/app-texts');
+        body = await res.json();
+        check('миграция заносит текущий текст предупреждения', () => {
+            assert.strictEqual(res.status, 200);
+            assert.strictEqual(appTextsMigration.DEFAULT_TEXT, DEFAULT_TEXT);
+            assert.deepStrictEqual(body.texts, [DEFAULT_TEXT]);
+        });
+
+        const textsFile = path.join(dataDir, 'app-texts.json');
+        const migrationsState = JSON.parse(fs.readFileSync(path.join(dataDir, 'migrations.json'), 'utf8'));
+        check('дефолтный текст и отметка о миграции записаны на диск', () => {
+            assert.deepStrictEqual(JSON.parse(fs.readFileSync(textsFile, 'utf8')).texts, [DEFAULT_TEXT]);
+            assert.deepStrictEqual(migrationsState.applied, ['001-app-texts']);
+        });
+
+        res = await fetch(BASE + '/api/app-texts', {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ texts: ['чужой текст'] })
+        });
+        check('сохранение текстов без входа запрещено', () => assert.strictEqual(res.status, 401));
+
+        res = await fetch(BASE + '/api/app-texts', {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json', cookie: auth.cookie },
+            body: JSON.stringify({ texts: 'не массив' })
+        });
+        check('тексты не-массивом не сохраняются', () => assert.strictEqual(res.status, 400));
+
+        res = await fetch(BASE + '/api/app-texts', {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json', cookie: auth.cookie },
+            body: JSON.stringify({ texts: ['первый', '   '] })
+        });
+        body = await res.json();
+        check('пустое поле не сохраняется, ошибка указывает его номер', () => {
+            assert.strictEqual(res.status, 400);
+            assert.ok(Array.isArray(body.problems) && body.problems.some(line => line.includes('№ 2')));
+        });
+
+        res = await fetch(BASE + '/api/app-texts', {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json', cookie: auth.cookie },
+            body: JSON.stringify({ texts: ['первый', 42] })
+        });
+        check('нестроковое поле не сохраняется', () => assert.strictEqual(res.status, 400));
+
+        res = await fetch(BASE + '/api/app-texts', {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json', cookie: auth.cookie },
+            body: '{ битый json'
+        });
+        check('битый JSON не сохраняется', () => assert.strictEqual(res.status, 400));
+
+        const customTexts = ['  Первый важный блок  ', 'Второй блок\nв две строки', 'Третий блок'];
+        res = await fetch(BASE + '/api/app-texts', {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json', cookie: auth.cookie },
+            body: JSON.stringify({ texts: customTexts })
+        });
+        body = await res.json();
+        check('несколько текстовых полей сохраняются по порядку', () => {
+            assert.strictEqual(res.status, 200);
+            assert.deepStrictEqual(body.texts, ['Первый важный блок', 'Второй блок\nв две строки', 'Третий блок']);
+        });
+
+        res = await fetch(BASE + '/api/app-texts');
+        body = await res.json();
+        check('анонимный клиент получает сохранённые тексты по порядку', () => {
+            assert.strictEqual(res.status, 200);
+            assert.deepStrictEqual(body.texts, ['Первый важный блок', 'Второй блок\nв две строки', 'Третий блок']);
+        });
+
+        check('тексты легли в файл на диске', () => {
+            assert.deepStrictEqual(JSON.parse(fs.readFileSync(textsFile, 'utf8')).texts,
+                ['Первый важный блок', 'Второй блок\nв две строки', 'Третий блок']);
+        });
+
+        check('повторный запуск миграций не сбрасывает сохранённые тексты', () => {
+            assert.deepStrictEqual(runMigrations(dataDir), []);
+            appTextsMigration.up(dataDir);
+            assert.deepStrictEqual(JSON.parse(fs.readFileSync(textsFile, 'utf8')).texts,
+                ['Первый важный блок', 'Второй блок\nв две строки', 'Третий блок']);
+        });
+
+        res = await fetch(BASE + '/api/app-texts', {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json', cookie: auth.cookie },
+            body: JSON.stringify({ texts: [] })
+        });
+        body = await res.json();
+        check('пустой список текстов сохраняется', () => {
+            assert.strictEqual(res.status, 200);
+            assert.deepStrictEqual(body.texts, []);
         });
 
         console.log('Проверка файла по ключу');

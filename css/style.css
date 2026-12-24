@@ -231,7 +231,7 @@ body {
     box-shadow: 0 2px 4px rgba(0,0,0,0.05);
 }
 
-/* Предупреждение над списком ошибок */
+/* Предупреждения над списком ошибок: их может быть несколько подряд */
 .result-warning {
     padding: 1rem 1.25rem;
     border: 2px solid #ffc107;
@@ -240,6 +240,12 @@ body {
     color: #664d03;
     font-size: 0.9rem;
     line-height: 1.5;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+.result-warning + .result-warning {
+    margin-top: 0.75rem;
 }
 
 /* Поле примечания под каждой ошибкой */

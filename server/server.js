@@ -15,11 +15,13 @@ const crypto = require('crypto');
 const ENGINE = require('../js/formula-engine.js');
 const PARSER = require('../js/parser.js');
 const XLSX = require('../js/xlsx.full.min.js');
+const { runMigrations } = require('./migrations.js');
 
 const PORT = Number(process.env.PORT || 3000);
 const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, '..', 'data');
 const RULES_FILE = path.join(DATA_DIR, 'ruleset.json');
 const KEY_FILE = path.join(DATA_DIR, 'api-key.json');
+const TEXTS_FILE = path.join(DATA_DIR, 'app-texts.json');
 const SEED_FILE = process.env.SEED_FILE || path.join(__dirname, '..', 'ruleset.json');
 
 const ADMIN_USER = process.env.STAT_ADMIN_USER || 'stat';
@@ -31,6 +33,8 @@ const MAX_BODY = 2 * 1024 * 1024;
 const MAX_CHECK_BODY = 10 * 1024 * 1024;
 const LOGIN_WINDOW = 10 * 60 * 1000;
 const LOGIN_LIMIT = 10;
+const MAX_TEXTS = 50;
+const MAX_TEXT_LENGTH = 5000;
 
 const sessions = new Map();
 const loginFailures = new Map();
@@ -118,6 +122,40 @@ function keyMatches(provided, stored) {
     const a = Buffer.from(String(provided || ''));
     const b = Buffer.from(String(stored || ''));
     return a.length === b.length && a.length > 0 && crypto.timingSafeEqual(a, b);
+}
+
+// --- тексты предупреждений ------------------------------------------------
+
+function readTexts() {
+    const stored = JSON.parse(fs.readFileSync(TEXTS_FILE, 'utf8'));
+    if (!stored || !Array.isArray(stored.texts)) {
+        throw new Error('app-texts.json должен содержать массив texts');
+    }
+    return stored.texts;
+}
+
+function writeTexts(texts) {
+    const data = { texts: texts };
+    const tmp = TEXTS_FILE + '.tmp';
+    fs.writeFileSync(tmp, JSON.stringify(data, null, 2) + '\n', 'utf8');
+    fs.renameSync(tmp, TEXTS_FILE);
+    return data;
+}
+
+function textProblems(texts) {
+    if (!Array.isArray(texts)) return ['Ожидался массив texts'];
+    if (texts.length > MAX_TEXTS) return ['Слишком много полей: максимум ' + MAX_TEXTS];
+
+    const problems = [];
+    texts.forEach(function (text, index) {
+        const where = 'Поле № ' + (index + 1) + ': ';
+        if (typeof text !== 'string') problems.push(where + 'текст должен быть строкой');
+        else if (!text.trim()) problems.push(where + 'текст не заполнен');
+        else if (text.length > MAX_TEXT_LENGTH) {
+            problems.push(where + 'текст длиннее ' + MAX_TEXT_LENGTH + ' символов');
+        }
+    });
+    return problems;
 }
 
 // --- разбор загруженного файла -------------------------------------------
@@ -463,6 +501,49 @@ async function handle(req, res) {
         });
     }
 
+    // Тексты предупреждений: читать может любой (их показывает страница проверки),
+    // менять — только после входа.
+    if (route === '/api/app-texts' && req.method === 'GET') {
+        let texts;
+        try {
+            texts = readTexts();
+        } catch (e) {
+            console.error('Не удалось прочитать ' + TEXTS_FILE + ': ' + e.message);
+            return json(res, 500, { error: 'Файл текстов повреждён или недоступен' });
+        }
+        return json(res, 200, { texts: texts });
+    }
+
+    if (route === '/api/app-texts' && req.method === 'PUT') {
+        if (!currentUser(req)) {
+            return json(res, 401, { error: 'Требуется вход' });
+        }
+
+        let data;
+        try {
+            data = JSON.parse(await readBody(req));
+        } catch (e) {
+            return json(res, 400, { error: 'Некорректный JSON' });
+        }
+
+        const rawTexts = data && data.texts;
+        const problems = textProblems(rawTexts);
+        if (problems.length) {
+            return json(res, 400, { error: 'Тексты не сохранены', problems: problems });
+        }
+
+        const texts = rawTexts.map(function (text) { return text.trim(); });
+
+        try {
+            writeTexts(texts);
+        } catch (e) {
+            console.error('Не удалось записать ' + TEXTS_FILE + ': ' + e.message);
+            return json(res, 500, { error: 'Не удалось сохранить тексты' });
+        }
+
+        return json(res, 200, { texts: texts });
+    }
+
     // Проверка книги по ключу: сюда ходит внешняя система, входа в админку не нужно.
     if (route === '/api/check' && req.method === 'POST') {
         const stored = readKey();
@@ -536,6 +617,8 @@ const server = http.createServer(function (req, res) {
 
 try {
     ensureDataDir();
+    const applied = runMigrations(DATA_DIR);
+    if (applied.length) console.log('Применены миграции данных: ' + applied.join(', '));
 } catch (e) {
     console.error('Не удалось подготовить каталог данных: ' + e.message);
     process.exit(1);

@@ -12,6 +12,8 @@
     const editorTitle = document.getElementById('editorTitle');
     const ruleForm = document.getElementById('ruleForm');
     const saveBtn = document.getElementById('saveBtn');
+    const pageTitle = document.getElementById('pageTitle');
+    const rulesSubtitle = document.getElementById('rulesSubtitle');
 
     const fId = document.getElementById('fId');
     const fSection = document.getElementById('fSection');
@@ -410,6 +412,167 @@
     apiKeyInput.addEventListener('input', updateKeyButton);
     copyCurlBtn.addEventListener('click', copyCurl);
 
+    // --- тексты предупреждений -------------------------------------------
+
+    const textsList = document.getElementById('textsList');
+    const textsStatus = document.getElementById('textsStatus');
+    const addTextBtn = document.getElementById('addTextBtn');
+    const saveTextsBtn = document.getElementById('saveTextsBtn');
+
+    const MAX_TEXTS = 50;
+    const MAX_TEXT_LENGTH = 5000;
+
+    let texts = [];
+    let textsSaved = [];
+    let textsDirty = false;
+
+    function setTextsStatus(text, kind) {
+        textsStatus.textContent = text;
+        textsStatus.className = 'api-key-status' + (kind ? ' api-key-status-' + kind : '');
+    }
+
+    function textsEqual(a, b) {
+        return a.length === b.length && a.every(function (value, index) {
+            return value === b[index];
+        });
+    }
+
+    // Сохранённые тексты с сервера сравниваем с текущими полями, чтобы понять,
+    // есть ли несохранённые правки (в том числе после добавления или удаления поля).
+    function updateTextsState() {
+        textsDirty = !textsEqual(texts, textsSaved);
+        saveTextsBtn.disabled = !textsDirty;
+        addTextBtn.disabled = texts.length >= MAX_TEXTS;
+
+        if (textsDirty) {
+            setTextsStatus('есть несохранённые изменения', 'warning');
+        } else {
+            setTextsStatus(texts.length ? 'полей: ' + texts.length : 'полей нет');
+        }
+    }
+
+    function renderTexts() {
+        if (!texts.length) {
+            textsList.innerHTML = '<p class="texts-empty">Полей нет — при найденных ошибках предупреждение показываться не будет.</p>';
+            return;
+        }
+
+        textsList.innerHTML = texts.map(function (text, index) {
+            return '<div class="text-field">' +
+                '<div class="text-field-head">' +
+                    '<label class="text-field-label" for="appText' + index + '">Поле ' + (index + 1) + '</label>' +
+                    '<button class="btn btn-sm btn-outline-danger" type="button" data-action="remove-text" ' +
+                            'data-index="' + index + '" title="Удалить поле" aria-label="Удалить поле ' + (index + 1) + '">' +
+                        '<i class="bi bi-trash"></i>' +
+                    '</button>' +
+                '</div>' +
+                '<textarea class="form-control app-text-input" id="appText' + index + '" data-index="' + index +
+                        '" rows="4" maxlength="' + MAX_TEXT_LENGTH + '">' + escapeHtml(text) + '</textarea>' +
+            '</div>';
+        }).join('');
+    }
+
+    async function loadTexts() {
+        try {
+            const res = await fetch('/api/app-texts', { cache: 'no-store' });
+            if (!res.ok) throw new Error('HTTP ' + res.status);
+            const data = await res.json();
+            texts = Array.isArray(data.texts) ? data.texts.slice() : [];
+            textsSaved = texts.slice();
+            renderTexts();
+            updateTextsState();
+        } catch (e) {
+            textsList.innerHTML = '';
+            setTextsStatus('не удалось загрузить тексты: ' + e.message, 'error');
+            addTextBtn.disabled = true;
+            saveTextsBtn.disabled = true;
+        }
+    }
+
+    async function saveTexts() {
+        const payload = texts.map(function (text) { return text.trim(); });
+        const emptyIndex = payload.findIndex(function (text) { return !text; });
+
+        if (emptyIndex !== -1) {
+            setTextsStatus('поле № ' + (emptyIndex + 1) + ' не заполнено', 'error');
+            const field = textsList.querySelector('.app-text-input[data-index="' + emptyIndex + '"]');
+            if (field) {
+                field.classList.add('is-invalid');
+                field.focus();
+            }
+            return;
+        }
+
+        saveTextsBtn.disabled = true;
+
+        try {
+            const res = await fetch('/api/app-texts', {
+                method: 'PUT',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ texts: payload })
+            });
+
+            if (res.status === 401) {
+                window.location.replace('login.html');
+                return;
+            }
+
+            const data = await res.json().catch(function () { return {}; });
+
+            if (!res.ok) {
+                const details = Array.isArray(data.problems) ? data.problems : [];
+                showAlert('danger', data.error || 'Не удалось сохранить тексты', details);
+                updateTextsState();
+                return;
+            }
+
+            texts = Array.isArray(data.texts) ? data.texts.slice() : payload;
+            textsSaved = texts.slice();
+            renderTexts();
+            updateTextsState();
+            setTextsStatus('сохранено, полей: ' + texts.length, 'ok');
+            showAlert('success', 'Тексты сохранены');
+        } catch (e) {
+            showAlert('danger', 'Сервер недоступен: ' + e.message);
+            updateTextsState();
+        }
+    }
+
+    addTextBtn.addEventListener('click', function () {
+        if (texts.length >= MAX_TEXTS) return;
+
+        texts.push('');
+        renderTexts();
+        updateTextsState();
+
+        const fields = textsList.querySelectorAll('.app-text-input');
+        const last = fields[fields.length - 1];
+        if (last) {
+            last.focus();
+            last.scrollIntoView({ block: 'nearest' });
+        }
+    });
+
+    textsList.addEventListener('input', function (event) {
+        const field = event.target.closest('.app-text-input');
+        if (!field) return;
+
+        texts[Number(field.dataset.index)] = field.value;
+        field.classList.remove('is-invalid');
+        updateTextsState();
+    });
+
+    textsList.addEventListener('click', function (event) {
+        const button = event.target.closest('[data-action="remove-text"]');
+        if (!button) return;
+
+        texts.splice(Number(button.dataset.index), 1);
+        renderTexts();
+        updateTextsState();
+    });
+
+    saveTextsBtn.addEventListener('click', saveTexts);
+
     // --- режимы правок ----------------------------------------------------
 
     const addRuleBtn = document.getElementById('addRuleBtn');
@@ -417,6 +580,11 @@
     const manualView = document.getElementById('manualView');
     const tabStandardBtn = document.getElementById('tabStandardBtn');
     const tabRawBtn = document.getElementById('tabRawBtn');
+    const rulesView = document.getElementById('rulesView');
+    const settingsView = document.getElementById('settingsView');
+
+    let ruleView = 'standard';
+    let currentSection = 'rules';
 
     const rawEditor = document.getElementById('rawRules');
     const rawCheckBtn = document.getElementById('rawCheckBtn');
@@ -446,8 +614,17 @@
         rawProblems.innerHTML = '';
     }
 
+    // Кнопки «Добавить правило» и «Сохранить» относятся только к правилам:
+    // в ручном режиме и в настройках приложения они не нужны.
+    function updateRuleActions() {
+        const hide = currentSection !== 'rules' || ruleView === 'manual';
+        addRuleBtn.classList.toggle('d-none', hide);
+        saveBtn.classList.toggle('d-none', hide);
+    }
+
     function showView(view) {
         const manual = view === 'manual';
+        ruleView = view;
 
         standardView.classList.toggle('d-none', manual);
         manualView.classList.toggle('d-none', !manual);
@@ -456,11 +633,35 @@
         tabStandardBtn.setAttribute('aria-selected', String(!manual));
         tabRawBtn.setAttribute('aria-selected', String(manual));
 
-        // Кнопки стандартного режима в ручном только мешают.
-        addRuleBtn.classList.toggle('d-none', manual);
-        saveBtn.classList.toggle('d-none', manual);
+        updateRuleActions();
 
         if (manual) syncRawFromRules();
+    }
+
+    // Разделы бокового меню: «Правила проверки» и «Настройки приложения».
+    function sectionFromHash() {
+        return window.location.hash === '#settings' ? 'settings' : 'rules';
+    }
+
+    function showSection(section) {
+        const settings = section === 'settings';
+        currentSection = section;
+
+        rulesView.classList.toggle('d-none', settings);
+        settingsView.classList.toggle('d-none', !settings);
+        pageTitle.textContent = settings ? 'Настройки приложения' : 'Правила проверки';
+        document.title = pageTitle.textContent;
+        rulesSubtitle.classList.toggle('d-none', settings);
+
+        document.querySelectorAll('.admin-nav-link').forEach(function (link) {
+            const active = link.dataset.section === section;
+            link.classList.toggle('active', active);
+            if (active) link.setAttribute('aria-current', 'page');
+            else link.removeAttribute('aria-current');
+        });
+
+        hideAlert();
+        updateRuleActions();
     }
 
     // Текст в поле не затираем, если в нём есть правки: только предупреждаем,
@@ -669,6 +870,11 @@
     tabStandardBtn.addEventListener('click', function () { showView('standard'); });
     tabRawBtn.addEventListener('click', function () { showView('manual'); });
 
+    window.addEventListener('hashchange', function () {
+        showSection(sectionFromHash());
+    });
+    showSection(sectionFromHash());
+
     // --- запуск -----------------------------------------------------------
 
     async function boot() {
@@ -679,6 +885,7 @@
         }
 
         loadApiKey();
+        loadTexts();
 
         try {
             const res = await fetch('/api/ruleset', { cache: 'no-store' });
@@ -807,7 +1014,7 @@
     });
 
     window.addEventListener('beforeunload', function (event) {
-        if (!dirty && rawEditor.value === rawClean) return;
+        if (!dirty && rawEditor.value === rawClean && !textsDirty) return;
         event.preventDefault();
         event.returnValue = '';
     });

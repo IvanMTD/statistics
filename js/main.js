@@ -4,6 +4,26 @@ let loadedWorkbook = null;
 let loadedFileName = '';
 let currentErrors = [];
 
+// Тексты предупреждений приходят из настроек приложения. Значение ниже — запасной
+// вариант на случай, если настройки не удалось загрузить (раньше оно было вшито в разметку).
+const DEFAULT_WARNING_TEXT = 'Внимание! Все выявленные «Ошибки» подлежат обязательному исправлению. Если по контрольным вопросам данные заполнены верно, но требуют пояснений, зафиксируйте их в строке «Примечание». После проверки и внесения всех правок выгрузите файл с примечаниями и направьте вместе с корректной итоговой версией отчёта. Строка «Примечание» обязательна к заполнению: пока не заполнены все поля, файл не сформируется.';
+
+let warningTexts = [DEFAULT_WARNING_TEXT];
+let warningTextsReady = null;
+
+async function loadWarningTexts() {
+    try {
+        const res = await fetch('/api/app-texts', { cache: 'no-store' });
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        const data = await res.json();
+        if (Array.isArray(data.texts)) {
+            warningTexts = data.texts.filter(function (text) { return typeof text === 'string'; });
+        }
+    } catch (e) {
+        console.error('Не удалось загрузить тексты предупреждений, используется текст по умолчанию:', e);
+    }
+}
+
 document.addEventListener('DOMContentLoaded', function() {
     const fileInput = document.getElementById('fileInput');
     const checkBtn = document.getElementById('checkBtn');
@@ -16,6 +36,8 @@ document.addEventListener('DOMContentLoaded', function() {
     const mainCard = document.getElementById('mainCard');
 
     let dragDepth = 0;
+
+    warningTextsReady = loadWarningTexts();
 
     // Файл приходит либо из выбора, либо из перетаскивания — обрабатываем одинаково.
     function selectFile(file) {
@@ -127,6 +149,7 @@ document.addEventListener('DOMContentLoaded', function() {
         // Запускаем проверку через парсер
         setTimeout(async function() {
             try {
+                if (warningTextsReady) await warningTextsReady;
                 const errors = await validateWorkbook(loadedWorkbook);
                 displayResults(errors);
             } catch (e) {
@@ -206,15 +229,9 @@ function displayResults(errors) {
         currentErrors = errors;
 
         // Есть ошибки - выводим список с тегами
-        let errorsHtml = `
-            <div class="result-warning">
-                Внимание! Все выявленные «Ошибки» подлежат обязательному исправлению. Если по контрольным
-                вопросам данные заполнены верно, но требуют пояснений, зафиксируйте их в строке
-                «Примечание». После проверки и внесения всех правок выгрузите файл с примечаниями
-                и направьте вместе с корректной итоговой версией отчёта. Строка «Примечание» обязательна
-                к заполнению: пока не заполнены все поля, файл не сформируется.
-            </div>
-        `;
+        let errorsHtml = warningTexts.map(function (text) {
+            return '<div class="result-warning">' + escapeHtml(text) + '</div>';
+        }).join('');
         errorsHtml += '<h6 class="text-danger fw-bold mb-3 mt-4">Найдены ошибки:</h6>';
         errorsHtml += '<div class="error-list">';
 
