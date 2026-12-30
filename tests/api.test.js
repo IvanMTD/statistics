@@ -90,7 +90,8 @@ async function main() {
             DATA_DIR: dataDir,
             STAT_ADMIN_USER: 'stat',
             STAT_ADMIN_PASSWORD: 'fcpsr',
-            STAT_ADMIN_PASSWORD_HASH: ''
+            STAT_ADMIN_PASSWORD_HASH: '',
+            STAT_TIMEZONE: 'UTC'
         }),
         stdio: 'ignore'
     });
@@ -378,6 +379,83 @@ async function main() {
             assert.strictEqual(res.status, 200);
             assert.ok(body.errorsCount > 0);
         });
+
+        console.log('Статистика для дашборда');
+        res = await fetch(BASE + '/api/stats');
+        check('GET /api/stats без входа запрещён', () => assert.strictEqual(res.status, 401));
+
+        res = await fetch(BASE + '/api/stats', { headers: { cookie: auth.cookie } });
+        const statsBefore = await res.json();
+        check('дашборд отдаёт 30 дней и учитывает проверки внешнего API', () => {
+            assert.strictEqual(res.status, 200);
+            assert.strictEqual(statsBefore.period.days, 30);
+            assert.strictEqual(statsBefore.days.length, 30);
+            assert.strictEqual(statsBefore.timezone, 'UTC');
+            assert.strictEqual(statsBefore.days[29].date, new Date().toISOString().slice(0, 10));
+            assert.strictEqual(statsBefore.today.date, statsBefore.days[29].date);
+            assert.strictEqual(statsBefore.today.visits, 0);
+            assert.strictEqual(statsBefore.today.checks, 2);
+            assert.strictEqual(statsBefore.totals.visits, 0);
+            assert.strictEqual(statsBefore.totals.checks, 2);
+            assert.ok(statsBefore.days.every(day => day.date && typeof day.visits === 'number' && typeof day.checks === 'number'));
+        });
+
+        res = await fetch(BASE + '/api/visits', { method: 'POST' });
+        check('посещение отмечается без входа', () => assert.strictEqual(res.status, 200));
+
+        res = await fetch(BASE + '/api/checks', { method: 'POST' });
+        check('выполненная в браузере проверка отмечается без входа', () => assert.strictEqual(res.status, 200));
+
+        res = await fetch(BASE + '/api/visits', { method: 'POST' });
+        check('повторное посещение увеличивает счётчик', () => assert.strictEqual(res.status, 200));
+
+        res = await fetch(BASE + '/api/check', {
+            method: 'POST',
+            headers: { 'X-API-Key': 'wrong-key-0123456789' },
+            body: xlsx
+        });
+        check('отклонённая внешняя проверка не учитывается', () => assert.strictEqual(res.status, 401));
+
+        res = await fetch(BASE + '/api/stats', { headers: { cookie: auth.cookie } });
+        const statsAfter = await res.json();
+        check('счётчики растут по дням и не учитывают неудачные проверки', () => {
+            assert.strictEqual(res.status, 200);
+            assert.strictEqual(statsAfter.today.visits, 2);
+            assert.strictEqual(statsAfter.today.checks, 3);
+            assert.strictEqual(statsAfter.period.visits, 2);
+            assert.strictEqual(statsAfter.period.checks, 3);
+            assert.strictEqual(statsAfter.totals.visits, 2);
+            assert.strictEqual(statsAfter.totals.checks, 3);
+            assert.deepStrictEqual(statsAfter.today, statsAfter.days[29]);
+        });
+
+        const statsOnDisk = JSON.parse(fs.readFileSync(path.join(dataDir, 'stats.json'), 'utf8'));
+        check('статистика сохраняется в stats.json по дням', () => {
+            const saved = statsOnDisk.days[statsAfter.today.date];
+            assert.deepStrictEqual(saved, { visits: 2, checks: 3 });
+        });
+
+        const future = new Date(Date.UTC(2030, 0, 5, 12));
+        const futureKey = future.toISOString().slice(0, 10);
+        statsOnDisk.days[futureKey] = { visits: 4, checks: 1 };
+        fs.writeFileSync(path.join(dataDir, 'stats.json'), JSON.stringify(statsOnDisk), 'utf8');
+        res = await fetch(BASE + '/api/stats', { headers: { cookie: auth.cookie } });
+        body = await res.json();
+        check('всего за всё время включает дни вне окна дашборда', () => {
+            assert.strictEqual(res.status, 200);
+            assert.strictEqual(body.today.visits, 2);
+            assert.strictEqual(body.totals.visits, 6);
+            assert.strictEqual(body.totals.checks, 4);
+        });
+
+        fs.writeFileSync(path.join(dataDir, 'stats.json'), '{ битый json', 'utf8');
+        res = await fetch(BASE + '/api/stats', { headers: { cookie: auth.cookie } });
+        check('повреждённый stats.json даёт 500, а не падение сервера', () => assert.strictEqual(res.status, 500));
+
+        res = await fetch(BASE + '/api/visits', { method: 'POST' });
+        check('при повреждённом stats.json сервер продолжает работать', () => assert.strictEqual(res.status, 500));
+
+        fs.rmSync(path.join(dataDir, 'stats.json'));
 
         console.log('Выход');
         res = await fetch(BASE + '/api/logout', { method: 'POST', headers: { cookie: auth.cookie } });

@@ -16,12 +16,15 @@ const ENGINE = require('../js/formula-engine.js');
 const PARSER = require('../js/parser.js');
 const XLSX = require('../js/xlsx.full.min.js');
 const { runMigrations } = require('./migrations.js');
+const STATS = require('./stats.js');
 
 const PORT = Number(process.env.PORT || 3000);
 const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, '..', 'data');
 const RULES_FILE = path.join(DATA_DIR, 'ruleset.json');
 const KEY_FILE = path.join(DATA_DIR, 'api-key.json');
 const TEXTS_FILE = path.join(DATA_DIR, 'app-texts.json');
+const STATS_FILE = path.join(DATA_DIR, 'stats.json');
+const STATS_TIMEZONE = process.env.STAT_TIMEZONE || 'Europe/Moscow';
 const SEED_FILE = process.env.SEED_FILE || path.join(__dirname, '..', 'ruleset.json');
 
 const ADMIN_USER = process.env.STAT_ADMIN_USER || 'stat';
@@ -238,6 +241,18 @@ function writeRules(rules) {
     const tmp = RULES_FILE + '.tmp';
     fs.writeFileSync(tmp, JSON.stringify(rules, null, 2) + '\n', 'utf8');
     fs.renameSync(tmp, RULES_FILE);
+}
+
+// Отметка события для дашборда. Ошибка записи не должна ломать проверку книги:
+// сообщаем о ней в лог, а вызывающий код сам решает, что ответить клиенту.
+function recordEvent(kind) {
+    try {
+        STATS.record(STATS_FILE, kind, new Date(), STATS_TIMEZONE);
+        return true;
+    } catch (e) {
+        console.error('Не удалось записать статистику (' + kind + ') в ' + STATS_FILE + ': ' + e.message);
+        return false;
+    }
 }
 
 function ensureDataDir() {
@@ -544,6 +559,31 @@ async function handle(req, res) {
         return json(res, 200, { texts: texts });
     }
 
+    // Счётчики дашборда. Посещение отмечает страница проверки, выполненную
+    // браузерную проверку — она же после успешного расчёта правил.
+    if (route === '/api/visits' && req.method === 'POST') {
+        if (!recordEvent('visits')) return json(res, 500, { error: 'Не удалось сохранить статистику' });
+        return json(res, 200, { ok: true });
+    }
+
+    if (route === '/api/checks' && req.method === 'POST') {
+        if (!recordEvent('checks')) return json(res, 500, { error: 'Не удалось сохранить статистику' });
+        return json(res, 200, { ok: true });
+    }
+
+    if (route === '/api/stats' && req.method === 'GET') {
+        if (!currentUser(req)) return json(res, 401, { error: 'Требуется вход' });
+
+        let stats;
+        try {
+            stats = STATS.snapshot(STATS_FILE, new Date(), STATS_TIMEZONE);
+        } catch (e) {
+            console.error('Не удалось прочитать ' + STATS_FILE + ': ' + e.message);
+            return json(res, 500, { error: 'Файл статистики повреждён или недоступен' });
+        }
+        return json(res, 200, stats);
+    }
+
     // Проверка книги по ключу: сюда ходит внешняя система, входа в админку не нужно.
     if (route === '/api/check' && req.method === 'POST') {
         const stored = readKey();
@@ -589,6 +629,9 @@ async function handle(req, res) {
         const errors = await PARSER.validateWorkbook(workbook, rules);
         const ms = Date.now() - started;
 
+        // Проверка дошла до результата — учитываем её в дашборде.
+        recordEvent('checks');
+
         return json(res, 200, {
             file: { name: upload.name, size: upload.body.length },
             rules: rules.length,
@@ -614,6 +657,13 @@ const server = http.createServer(function (req, res) {
         json(res, 500, { error: 'Внутренняя ошибка' });
     });
 });
+
+try {
+    STATS.dayKey(new Date(), STATS_TIMEZONE);
+} catch (e) {
+    console.error('Неизвестный часовой пояс STAT_TIMEZONE: ' + STATS_TIMEZONE);
+    process.exit(1);
+}
 
 try {
     ensureDataDir();

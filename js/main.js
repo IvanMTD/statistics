@@ -24,7 +24,35 @@ async function loadWarningTexts() {
     }
 }
 
+// Счётчики для дашборда админки: посещение страницы и выполненная проверка.
+// Сбой отправки не должен мешать основной работе страницы.
+function sendCounter(url) {
+    try {
+        const request = fetch(url, { method: 'POST', keepalive: true });
+        if (request && typeof request.catch === 'function') request.catch(function () {});
+    } catch (e) {
+        // счётчик недоступен — проверка книги всё равно работает
+    }
+}
+
+// Посещение считается один раз на вкладку браузера: обновление страницы его не удваивает.
+function recordVisit() {
+    try {
+        if (sessionStorage.getItem('statVisitCounted')) return;
+        sessionStorage.setItem('statVisitCounted', '1');
+    } catch (e) {
+        // без sessionStorage считаем каждое открытие
+    }
+    sendCounter('/api/visits');
+}
+
+function recordCompletedCheck() {
+    sendCounter('/api/checks');
+}
+
 document.addEventListener('DOMContentLoaded', function() {
+    recordVisit();
+
     const fileInput = document.getElementById('fileInput');
     const checkBtn = document.getElementById('checkBtn');
     const dropZone = document.getElementById('dropZone');
@@ -151,6 +179,7 @@ document.addEventListener('DOMContentLoaded', function() {
             try {
                 if (warningTextsReady) await warningTextsReady;
                 const errors = await validateWorkbook(loadedWorkbook);
+                recordCompletedCheck();
                 displayResults(errors);
             } catch (e) {
                 displayFailure(e.message);

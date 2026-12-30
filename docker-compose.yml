@@ -22,6 +22,8 @@ services:
       STAT_ADMIN_USER: "stat"
       STAT_ADMIN_PASSWORD: "${STAT_ADMIN_PASSWORD:-fcpsr}"
       DATA_DIR: "/app/data"
+      # Часовой пояс, по которому дашборд группирует посещения и проверки по дням.
+      STAT_TIMEZONE: "${STAT_TIMEZONE:-Europe/Moscow}"
     volumes:
       # Папка с правилами на хосте — файл видно и можно править с сервера.
       - "${STAT_DATA_DIR:-/opt/stat/data}:/app/data"

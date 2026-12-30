@@ -573,6 +573,207 @@
 
     saveTextsBtn.addEventListener('click', saveTexts);
 
+    // --- дашборд ----------------------------------------------------------
+
+    const refreshStatsBtn = document.getElementById('refreshStatsBtn');
+    const statsPeriod = document.getElementById('statsPeriod');
+    const statsTimezone = document.getElementById('statsTimezone');
+    const statsFields = {
+        visitsPeriod: document.getElementById('statsVisitsPeriod'),
+        visitsToday: document.getElementById('statsVisitsToday'),
+        visitsTotal: document.getElementById('statsVisitsTotal'),
+        checksPeriod: document.getElementById('statsChecksPeriod'),
+        checksToday: document.getElementById('statsChecksToday'),
+        checksTotal: document.getElementById('statsChecksTotal')
+    };
+
+    let visitsChart = null;
+    let checksChart = null;
+    let statsLoading = false;
+
+    function plural(count, one, few, many) {
+        const mod10 = count % 10;
+        const mod100 = count % 100;
+        if (mod10 === 1 && mod100 !== 11) return one;
+        if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) return few;
+        return many;
+    }
+
+    // «2026-12-30» -> «30.12»
+    function shortDate(iso) {
+        return iso.slice(8, 10) + '.' + iso.slice(5, 7);
+    }
+
+    // «2026-12-30» -> «30.12.2026»
+    function fullDate(iso) {
+        return iso.slice(8, 10) + '.' + iso.slice(5, 7) + '.' + iso.slice(0, 4);
+    }
+
+    function destroyCharts() {
+        if (visitsChart) { visitsChart.destroy(); visitsChart = null; }
+        if (checksChart) { checksChart.destroy(); checksChart = null; }
+    }
+
+    function axisOptions(days, width) {
+        // Все 30 подписей сливаются в одну строку: на широком графике показываем
+        // каждую пятую, на узком — каждую седьмую, плюс первую и последнюю.
+        const step = width < 480 ? 7 : 5;
+        const last = days.length - 1;
+
+        return {
+            categories: days.map(function (day, index) {
+                const regular = index % step === 0 && last - index >= 4;
+                const visible = index === 0 || index === last || regular;
+                return visible ? shortDate(day.date) : '';
+            }),
+            axisBorder: { show: false },
+            axisTicks: { show: false },
+            labels: {
+                rotate: 0,
+                style: { colors: '#868e96', fontSize: '11px' }
+            },
+            tooltip: { enabled: false }
+        };
+    }
+
+    function valueAxis(values) {
+        const hasValues = values.some(function (value) { return value > 0; });
+        return {
+            min: 0,
+            // Для пустого графика достаточно шкалы 0–1, иначе ApexCharts рисует запасную «2».
+            max: hasValues ? undefined : 1,
+            tickAmount: hasValues ? undefined : 1,
+            forceNiceScale: hasValues,
+            labels: {
+                formatter: function (value) { return String(Math.round(value)); },
+                style: { colors: '#868e96', fontSize: '11px' }
+            }
+        };
+    }
+
+    function tooltipOptions(days, one, few, many) {
+        return {
+            x: {
+                formatter: function (value, options) {
+                    const day = days[options.dataPointIndex];
+                    return day ? fullDate(day.date) : value;
+                }
+            },
+            y: {
+                formatter: function (value) {
+                    return value + ' ' + plural(value, one, few, many);
+                }
+            }
+        };
+    }
+
+    function renderCharts(data) {
+        if (typeof window.ApexCharts === 'undefined') {
+            throw new Error('Не удалось загрузить библиотеку графиков');
+        }
+
+        destroyCharts();
+
+        const days = data.days;
+        const chartBase = {
+            fontFamily: 'inherit',
+            height: 300,
+            width: '100%',
+            toolbar: { show: false },
+            zoom: { enabled: false },
+            animations: { enabled: false },
+            parentHeightOffset: 0
+        };
+
+        const visits = days.map(function (day) { return day.visits; });
+        const checks = days.map(function (day) { return day.checks; });
+        const visitsWidth = document.getElementById('visitsChart').clientWidth;
+        const checksWidth = document.getElementById('checksChart').clientWidth;
+
+        visitsChart = new window.ApexCharts(document.getElementById('visitsChart'), {
+            chart: Object.assign({ type: 'area' }, chartBase),
+            series: [{ name: 'Посещения', data: visits }],
+            colors: ['#0d6efd'],
+            dataLabels: { enabled: false },
+            stroke: { curve: 'smooth', width: 2.5 },
+            fill: {
+                type: 'gradient',
+                gradient: { shadeIntensity: 1, opacityFrom: 0.35, opacityTo: 0.04, stops: [0, 100] }
+            },
+            markers: { size: 0, hover: { size: 5 } },
+            grid: { borderColor: '#e9ecef', strokeDashArray: 4 },
+            xaxis: axisOptions(days, visitsWidth),
+            yaxis: valueAxis(visits),
+            tooltip: tooltipOptions(days, 'посещение', 'посещения', 'посещений')
+        });
+
+        checksChart = new window.ApexCharts(document.getElementById('checksChart'), {
+            chart: Object.assign({ type: 'bar' }, chartBase),
+            series: [{ name: 'Выполненные проверки', data: checks }],
+            colors: ['#198754'],
+            plotOptions: { bar: { columnWidth: '55%', borderRadius: 3, borderRadiusApplication: 'end' } },
+            dataLabels: { enabled: false },
+            grid: { borderColor: '#e9ecef', strokeDashArray: 4 },
+            xaxis: axisOptions(days, checksWidth),
+            yaxis: valueAxis(checks),
+            tooltip: tooltipOptions(days, 'проверка', 'проверки', 'проверок')
+        });
+
+        visitsChart.render();
+        checksChart.render();
+    }
+
+    function fillStats(data) {
+        const period = data.period;
+        const today = data.today;
+        const totals = data.totals;
+
+        statsFields.visitsPeriod.textContent = period.visits;
+        statsFields.visitsToday.textContent = today.visits;
+        statsFields.visitsTotal.textContent = totals.visits;
+        statsFields.checksPeriod.textContent = period.checks;
+        statsFields.checksToday.textContent = today.checks;
+        statsFields.checksTotal.textContent = totals.checks;
+
+        statsPeriod.textContent = 'Последние ' + period.days + ' дней';
+        statsTimezone.textContent = data.timezone;
+    }
+
+    async function loadStats() {
+        if (statsLoading) return;
+        statsLoading = true;
+        refreshStatsBtn.disabled = true;
+
+        try {
+            const res = await fetch('/api/stats', { cache: 'no-store' });
+            if (res.status === 401) {
+                window.location.replace('login.html');
+                return;
+            }
+            if (!res.ok) {
+                const data = await res.json().catch(function () { return {}; });
+                throw new Error(data.error || 'HTTP ' + res.status);
+            }
+
+            const data = await res.json();
+            // пока шёл запрос, администратор мог уйти с дашборда
+            if (currentSection !== 'dashboard') return;
+
+            fillStats(data);
+            renderCharts(data);
+            hideAlert();
+        } catch (e) {
+            if (currentSection === 'dashboard') {
+                showAlert('danger', 'Не удалось загрузить дашборд: ' + e.message);
+            }
+        } finally {
+            statsLoading = false;
+            refreshStatsBtn.disabled = false;
+        }
+    }
+
+    refreshStatsBtn.addEventListener('click', loadStats);
+
     // --- режимы правок ----------------------------------------------------
 
     const addRuleBtn = document.getElementById('addRuleBtn');
@@ -582,9 +783,11 @@
     const tabRawBtn = document.getElementById('tabRawBtn');
     const rulesView = document.getElementById('rulesView');
     const settingsView = document.getElementById('settingsView');
+    const dashboardView = document.getElementById('dashboardView');
 
     let ruleView = 'standard';
     let currentSection = 'rules';
+    let adminReady = false;
 
     const rawEditor = document.getElementById('rawRules');
     const rawCheckBtn = document.getElementById('rawCheckBtn');
@@ -638,20 +841,28 @@
         if (manual) syncRawFromRules();
     }
 
-    // Разделы бокового меню: «Правила проверки» и «Настройки приложения».
+    // Разделы бокового меню: «Правила проверки», «Дашборд» и «Настройки приложения».
+    const SECTION_TITLES = {
+        rules: 'Правила проверки',
+        dashboard: 'Дашборд',
+        settings: 'Настройки приложения'
+    };
+
     function sectionFromHash() {
-        return window.location.hash === '#settings' ? 'settings' : 'rules';
+        const section = window.location.hash.slice(1);
+        return Object.prototype.hasOwnProperty.call(SECTION_TITLES, section) ? section : 'rules';
     }
 
     function showSection(section) {
-        const settings = section === 'settings';
+        if (!Object.prototype.hasOwnProperty.call(SECTION_TITLES, section)) section = 'rules';
         currentSection = section;
 
-        rulesView.classList.toggle('d-none', settings);
-        settingsView.classList.toggle('d-none', !settings);
-        pageTitle.textContent = settings ? 'Настройки приложения' : 'Правила проверки';
+        rulesView.classList.toggle('d-none', section !== 'rules');
+        dashboardView.classList.toggle('d-none', section !== 'dashboard');
+        settingsView.classList.toggle('d-none', section !== 'settings');
+        pageTitle.textContent = SECTION_TITLES[section];
         document.title = pageTitle.textContent;
-        rulesSubtitle.classList.toggle('d-none', settings);
+        rulesSubtitle.classList.toggle('d-none', section !== 'rules');
 
         document.querySelectorAll('.admin-nav-link').forEach(function (link) {
             const active = link.dataset.section === section;
@@ -662,6 +873,8 @@
 
         hideAlert();
         updateRuleActions();
+
+        if (section === 'dashboard' && adminReady) loadStats();
     }
 
     // Текст в поле не затираем, если в нём есть правки: только предупреждаем,
@@ -883,6 +1096,9 @@
             window.location.replace('login.html');
             return;
         }
+
+        adminReady = true;
+        if (currentSection === 'dashboard') loadStats();
 
         loadApiKey();
         loadTexts();

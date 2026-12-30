@@ -616,3 +616,73 @@ textarea.raw-editor {
 .help-list li {
     margin-bottom: 0.35rem;
 }
+
+/* Дашборд: сводка и графики ApexCharts */
+.dash-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    margin-bottom: 0.75rem;
+}
+
+.dash-period {
+    font-size: 0.85rem;
+    color: #6c757d;
+}
+
+.dash-summary {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 1rem;
+    margin-bottom: 1rem;
+}
+
+.dash-card,
+.dash-chart-panel {
+    padding: 1rem 1.25rem;
+    border: 1px solid #dee2e6;
+    border-radius: 10px;
+    background-color: #fff;
+    box-shadow: 0 2px 4px rgba(0, 0, 0, 0.05);
+}
+
+.dash-card-label {
+    font-size: 0.82rem;
+    font-weight: 600;
+    color: #495057;
+}
+
+.dash-card-value {
+    margin: 0.25rem 0;
+    font-size: 2rem;
+    font-weight: 700;
+    line-height: 1.2;
+    color: #212529;
+}
+
+.dash-card-note {
+    font-size: 0.78rem;
+    color: #6c757d;
+}
+
+.dash-chart-panel {
+    margin-bottom: 1rem;
+}
+
+.dash-chart {
+    width: 100%;
+    min-height: 300px;
+}
+
+@media (max-width: 575.98px) {
+    .dash-summary {
+        grid-template-columns: 1fr;
+    }
+
+    .dash-card,
+    .dash-chart-panel {
+        padding: 0.85rem;
+    }
+}

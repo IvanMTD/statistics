@@ -25,6 +25,9 @@
                 <a class="admin-nav-link active" href="#rules" data-section="rules" aria-current="page">
                     <i class="bi bi-list-check"></i> Правила проверки
                 </a>
+                <a class="admin-nav-link" href="#dashboard" data-section="dashboard">
+                    <i class="bi bi-bar-chart-line"></i> Дашборд
+                </a>
                 <a class="admin-nav-link" href="#settings" data-section="settings">
                     <i class="bi bi-gear"></i> Настройки приложения
                 </a>
@@ -267,6 +270,53 @@
                 </p>
             </section>
         </div>
+
+        <!-- Раздел «Дашборд» -->
+        <div id="dashboardView" class="d-none">
+            <div class="dash-toolbar">
+                <span class="dash-period" id="statsPeriod">Последние 30 дней</span>
+                <button class="btn btn-sm btn-outline-secondary" type="button" id="refreshStatsBtn">
+                    <i class="bi bi-arrow-clockwise"></i> Обновить
+                </button>
+            </div>
+
+            <div class="dash-summary">
+                <section class="dash-card">
+                    <div class="dash-card-label"><i class="bi bi-people"></i> Посещения за 30 дней</div>
+                    <div class="dash-card-value" id="statsVisitsPeriod">—</div>
+                    <div class="dash-card-note">
+                        сегодня: <span id="statsVisitsToday">—</span> · всего: <span id="statsVisitsTotal">—</span>
+                    </div>
+                </section>
+                <section class="dash-card">
+                    <div class="dash-card-label"><i class="bi bi-clipboard-check"></i> Проверок за 30 дней</div>
+                    <div class="dash-card-value" id="statsChecksPeriod">—</div>
+                    <div class="dash-card-note">
+                        сегодня: <span id="statsChecksToday">—</span> · всего: <span id="statsChecksTotal">—</span>
+                    </div>
+                </section>
+            </div>
+
+            <section class="dash-chart-panel">
+                <div class="api-key-head">
+                    <span class="api-key-title"><i class="bi bi-graph-up"></i> Посещения по дням</span>
+                </div>
+                <div id="visitsChart" class="dash-chart" role="img" aria-label="График посещений по дням"></div>
+            </section>
+
+            <section class="dash-chart-panel">
+                <div class="api-key-head">
+                    <span class="api-key-title"><i class="bi bi-bar-chart"></i> Выполненные проверки по дням</span>
+                </div>
+                <div id="checksChart" class="dash-chart" role="img" aria-label="График выполненных проверок по дням"></div>
+            </section>
+
+            <p class="admin-hint">
+                Посещение — открытие страницы проверки; обновление в той же вкладке повторно не считается.
+                Проверка учитывается после успешного выполнения в браузере или через <code>POST /api/check</code>.
+                Дни группируются по часовому поясу <span id="statsTimezone">Europe/Moscow</span>.
+            </p>
+        </div>
         </div>
     </div>
 
@@ -382,6 +432,8 @@
 
     <!-- Bootstrap 5 JS Bundle (локально) -->
     <script src="js/engine/bootstrap.bundle.min.js"></script>
+    <!-- ApexCharts 4.7.0 (локально, MIT) -->
+    <script src="js/engine/apexcharts.min.js"></script>
     <script src="js/formula-engine.js"></script>
     <script src="js/auth.js"></script>
     <script src="js/admin.js"></script>
